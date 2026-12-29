@@ -336,6 +336,58 @@
     text-align: center;
   }
 
+  .well.show-wk .dow-row,
+  .well.show-wk .grid-track {
+    grid-template-columns: 28px repeat(7, 1fr);
+  }
+
+  .dow-wk {
+    display: none;
+    font-size: 9.5px;
+    font-weight: 600;
+    color: var(--ink-dim);
+    align-items: center;
+    justify-content: center;
+    letter-spacing: 0.02em;
+  }
+
+  .well.show-wk .dow-wk {
+    display: flex;
+  }
+
+  .wk-num {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-muted);
+    opacity: 0.65;
+    padding-bottom: 6px;
+    border-right: 1px solid rgba(143, 155, 167, 0.16);
+    margin-right: 2px;
+    user-select: none;
+  }
+
+  .well.show-wk .wk-num {
+    display: flex;
+  }
+
+  .hero-wk-badge {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    background: var(--well);
+    padding: 2px 8px;
+    border-radius: 999px;
+    box-shadow:
+      inset 2px 2px 4px var(--inset-dark),
+      inset -2px -2px 4px var(--inset-light);
+    font-variant-numeric: tabular-nums;
+    margin-left: 2px;
+  }
+
   .dow {
     font-size: 11px;
     font-weight: 600;
@@ -860,7 +912,10 @@
           <div class="hero-num" id="heroNum"></div>
         </div>
         <div class="hero-meta">
-          <div class="hero-weekday" id="heroWeekday">星期二</div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="hero-wk-badge" id="heroWkBadge"></span>
+            <div class="hero-weekday" id="heroWeekday">星期二</div>
+          </div>
           <div class="hero-month-row">
             <button class="nav-arrow" id="btnPrev" aria-label="上一周或上一月">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
@@ -873,8 +928,9 @@
         </div>
       </div>
 
-      <div class="well" id="calWell">
+      <div class="well show-wk" id="calWell">
         <div class="dow-row">
+          <div class="dow-wk">周</div>
           <div class="dow">一</div>
           <div class="dow">二</div>
           <div class="dow">三</div>
@@ -952,6 +1008,13 @@
         </div>
         <div class="toggle" id="togRoutine"></div>
       </div>
+      <div class="setting-row" id="optWeekNum">
+        <div>
+          <span>显示周数</span>
+          <small>月视图左侧与顶部显示 ISO 周次（W1–W53）</small>
+        </div>
+        <div class="toggle" id="togWeekNum"></div>
+      </div>
       <div class="setting-row" id="optSound">
         <div>
           <span>交互音效</span>
@@ -995,6 +1058,7 @@
   let viewMonth = _now.getMonth();
   let mode = 'week'; // 'week' | 'month'
   let showRoutine = localStorage.getItem('pref:showRoutine') === '1';
+  let showWeekNum = localStorage.getItem('pref:showWeekNum') !== '0';
   let soundOn = localStorage.getItem('pref:sound') !== '0';
   let hapticOn = localStorage.getItem('pref:haptic') !== '0';
   let savedTheme = localStorage.getItem('pref:theme');
@@ -1108,6 +1172,14 @@
     dt.setDate(dt.getDate() + n);
     return fmtDate(dt);
   }
+  function getISOWeek(iso) {
+    const d = parseDate(iso);
+    const utc = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    const dayNum = utc.getUTCDay() || 7;
+    utc.setUTCDate(utc.getUTCDate() + 4 - dayNum);
+    const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
+    return Math.ceil((((utc - yearStart) / 86400000) + 1) / 7);
+  }
   function mondayOf(iso) {
     const dt = parseDate(iso);
     const dow = (dt.getDay() + 6) % 7; // Mon=0..Sun=6
@@ -1218,12 +1290,18 @@
     });
     document.getElementById('heroWeekday').textContent = WEEKDAYS[dt.getDay()];
     document.getElementById('heroMonth').textContent = `${viewYear}年${viewMonth + 1}月`;
+    const wkBadge = document.getElementById('heroWkBadge');
+    if (wkBadge) {
+      wkBadge.style.display = showWeekNum ? 'inline-block' : 'none';
+      wkBadge.textContent = `第 ${getISOWeek(iso)} 周`;
+    }
   }
 
   // Calendar grid rendering
   const segWrap = document.getElementById('segWrap');
   const btnWeek = document.getElementById('btnWeek');
   const btnMonth = document.getElementById('btnMonth');
+  const well = document.getElementById('calWell');
   const gridViewport = document.getElementById('gridViewport');
   const gridTrack = document.getElementById('gridTrack');
   const activeKey = document.getElementById('activeKey');
@@ -1247,8 +1325,8 @@
 
   function renderGrid() {
     // Keep activeKey element inside gridTrack
-    const oldButtons = gridTrack.querySelectorAll('.day-cell');
-    oldButtons.forEach(b => b.remove());
+    gridTrack.querySelectorAll('.day-cell, .wk-num').forEach(b => b.remove());
+    well.classList.toggle('show-wk', showWeekNum);
 
     let cells = [];
     let rows = 1;
@@ -1269,7 +1347,13 @@
 
     renderedDates = cells.map(c => c.iso);
 
-    cells.forEach(c => {
+    cells.forEach((c, idx) => {
+      if (idx % 7 === 0) {
+        const wk = document.createElement('div');
+        wk.className = 'wk-num';
+        wk.textContent = 'W' + getISOWeek(c.iso);
+        gridTrack.appendChild(wk);
+      }
       const btn = document.createElement('button');
       btn.className = 'day-cell';
       btn.type = 'button';
@@ -1447,7 +1531,6 @@
   document.getElementById('btnTodayQuick').addEventListener('click', goToday);
 
   // Touch swipe on calendar well
-  const well = document.getElementById('calWell');
   let touchX = null;
   well.addEventListener('touchstart', e => { touchX = e.changedTouches[0].clientX; }, { passive: true });
   well.addEventListener('touchend', e => {
@@ -1503,12 +1586,14 @@
   // Settings modal
   const setBackdrop = document.getElementById('setBackdrop');
   const togRoutine = document.getElementById('togRoutine');
+  const togWeekNum = document.getElementById('togWeekNum');
   const togSound = document.getElementById('togSound');
   const togHaptic = document.getElementById('togHaptic');
   const togDark = document.getElementById('togDark');
 
   function syncSettingUI() {
     togRoutine.classList.toggle('on', showRoutine);
+    togWeekNum.classList.toggle('on', showWeekNum);
     togSound.classList.toggle('on', soundOn);
     togHaptic.classList.toggle('on', hapticOn);
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark' ||
@@ -1540,6 +1625,14 @@
     setBackdrop.classList.remove('open');
   });
   setBackdrop.addEventListener('click', e => { if (e.target === setBackdrop) setBackdrop.classList.remove('open'); });
+  document.getElementById('optWeekNum').addEventListener('click', () => {
+    showWeekNum = !showWeekNum;
+    localStorage.setItem('pref:showWeekNum', showWeekNum ? '1' : '0');
+    playFeedback('tick');
+    syncSettingUI();
+    renderGrid();
+    updateHero(selectedDate);
+  });
   document.getElementById('optRoutine').addEventListener('click', () => {
     showRoutine = !showRoutine;
     localStorage.setItem('pref:showRoutine', showRoutine ? '1' : '0');
