@@ -1738,6 +1738,21 @@
       shiftView(dy < 0 ? 1 : -1, 'y');
     }
   }, { passive: true });
+
+  // Mouse wheel / trackpad scroll on calendar well (debounced so one flick = one month/week)
+  let wheelLockUntil = 0;
+  well.addEventListener('wheel', e => {
+    const now = Date.now();
+    const dy = e.deltaY;
+    const dx = e.deltaX;
+    const useX = Math.abs(dx) > Math.abs(dy);
+    const delta = useX ? dx : dy;
+    if (Math.abs(delta) < 18) return;
+    e.preventDefault();
+    if (now < wheelLockUntil) return;
+    wheelLockUntil = now + 380;
+    shiftView(delta > 0 ? 1 : -1, useX ? 'x' : 'y');
+  }, { passive: false });
   evAllDay.addEventListener('change', () => {
     evTimeInput.disabled = evAllDay.checked;
     evTimeInput.style.opacity = evAllDay.checked ? '0.45' : '1';
