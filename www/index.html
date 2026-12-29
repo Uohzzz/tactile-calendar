@@ -1033,14 +1033,14 @@
       <div class="setting-row" id="optSound">
         <div>
           <span>交互音效</span>
-          <small>关闭静音时自动切换为震动反馈</small>
+          <small>播放拟态陶瓷点击与切换音效</small>
         </div>
         <div class="toggle" id="togSound"></div>
       </div>
       <div class="setting-row" id="optHaptic">
         <div>
           <span>震动反馈</span>
-          <small>静音模式下点击与切换轻震</small>
+          <small>点击与切换时提供触感轻震（手机静音/震动模式同样生效）</small>
         </div>
         <div class="toggle" id="togHaptic"></div>
       </div>
@@ -1150,20 +1150,24 @@
     else if (kind === 'delete') playTone(320, 135, 0.1, 0.34, 'triangle');
   }
 
-  function playFeedback(kind) {
-    if (!soundOn) {
-      if (hapticOn && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        try {
-          if (kind === 'tick') navigator.vibrate(14);
-          else if (kind === 'step') navigator.vibrate(16);
-          else if (kind === 'slideUp' || kind === 'slideDown') navigator.vibrate(22);
-          else if (kind === 'open') navigator.vibrate(18);
-          else if (kind === 'save') navigator.vibrate([16, 28, 22]);
-          else if (kind === 'delete') navigator.vibrate(28);
-        } catch {}
-      }
-      return;
+  function triggerHaptic(kind) {
+    if (!hapticOn) return;
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        if (kind === 'tick') navigator.vibrate(14);
+        else if (kind === 'step') navigator.vibrate(16);
+        else if (kind === 'slideUp' || kind === 'slideDown') navigator.vibrate(22);
+        else if (kind === 'open') navigator.vibrate(18);
+        else if (kind === 'save') navigator.vibrate([16, 28, 22]);
+        else if (kind === 'delete') navigator.vibrate(28);
+      } catch {}
     }
+  }
+
+  function playFeedback(kind) {
+    // Always trigger haptics when enabled, because webviews cannot read hardware mute switch
+    triggerHaptic(kind);
+    if (!soundOn) return;
     if (!playMp3(kind)) {
       playWebAudioFallback(kind);
     }
