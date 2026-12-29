@@ -323,13 +323,14 @@ def patch_manifest(default_day):
     original = xml
     xml = ensure_permission(xml, "android.permission.VIBRATE")
     xml = ensure_permission(xml, "android.permission.RECEIVE_BOOT_COMPLETED")
+    xml = ensure_permission(xml, "android.permission.READ_CALENDAR")
     xml = strip_main_launcher_filter(xml)
     xml = inject_dynamic_components(xml, default_day)
     if xml != original:
         with open(MANIFEST, "w", encoding="utf-8") as f:
             f.write(xml)
         print(
-            f"[manifest] VIBRATE + RECEIVE_BOOT_COMPLETED, launcher moved to 31 "
+            f"[manifest] VIBRATE + RECEIVE_BOOT_COMPLETED + READ_CALENDAR, launcher moved to 31 "
             f"activity-aliases (default .IconDay{default_day:02d}) + DateChangeReceiver"
         )
     else:
@@ -495,6 +496,168 @@ public class DateChangeReceiver extends BroadcastReceiver {
 }
 """
 
+SYSTEM_CALENDAR_PLUGIN_JAVA = """package __PACKAGE__;
+
+import android.Manifest;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.CalendarContract;
+
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
+
+/**
+ * Reads device calendar instances (including expanded recurring events) for the
+ * Kairos "同步手机系统日历" action. Safely limited to a 30-day-past / 180-day-future
+ * window and capped at 800 events per sync.
+ */
+@CapacitorPlugin(
+    name = "SystemCalendar",
+    permissions = {
+        @Permission(
+            alias = "calendar",
+            strings = { Manifest.permission.READ_CALENDAR }
+        )
+    }
+)
+public class SystemCalendarPlugin extends Plugin {
+    private static final int MAX_EVENTS = 800;
+    private static final long DAY_MS = 24L * 60L * 60L * 1000L;
+    private static final long WINDOW_PAST_DAYS = 30L;
+    private static final long WINDOW_FUTURE_DAYS = 180L;
+
+    @PluginMethod
+    public void readEvents(PluginCall call) {
+        if (getPermissionState("calendar") != PermissionState.GRANTED) {
+            requestPermissionForAlias("calendar", call, "calendarPermsCallback");
+            return;
+        }
+        queryAndResolve(call);
+    }
+
+    @PermissionCallback
+    private void calendarPermsCallback(PluginCall call) {
+        if (getPermissionState("calendar") == PermissionState.GRANTED) {
+            queryAndResolve(call);
+        } else {
+            call.reject("需要日历读取权限才能同步手机日程");
+        }
+    }
+
+    private void queryAndResolve(PluginCall call) {
+        JSArray events = new JSArray();
+        int count = 0;
+        Cursor cursor = null;
+        try {
+            long now = System.currentTimeMillis();
+            long startMs = now - WINDOW_PAST_DAYS * DAY_MS;
+            long endMs = now + WINDOW_FUTURE_DAYS * DAY_MS;
+
+            Uri uri = CalendarContract.Instances.CONTENT_URI.buildUpon()
+                .appendPath(String.valueOf(startMs))
+                .appendPath(String.valueOf(endMs))
+                .build();
+
+            String[] projection = new String[] {
+                CalendarContract.Instances.EVENT_ID,
+                CalendarContract.Instances.TITLE,
+                CalendarContract.Instances.EVENT_LOCATION,
+                CalendarContract.Instances.BEGIN,
+                CalendarContract.Instances.END,
+                CalendarContract.Instances.ALL_DAY,
+                CalendarContract.Instances.CALENDAR_DISPLAY_NAME
+            };
+
+            cursor = getContext().getContentResolver().query(
+                uri,
+                projection,
+                null,
+                null,
+                CalendarContract.Instances.BEGIN + " ASC"
+            );
+
+            if (cursor != null) {
+                int idxEventId = cursor.getColumnIndexOrThrow(CalendarContract.Instances.EVENT_ID);
+                int idxTitle = cursor.getColumnIndexOrThrow(CalendarContract.Instances.TITLE);
+                int idxLocation = cursor.getColumnIndexOrThrow(CalendarContract.Instances.EVENT_LOCATION);
+                int idxBegin = cursor.getColumnIndexOrThrow(CalendarContract.Instances.BEGIN);
+                int idxEnd = cursor.getColumnIndexOrThrow(CalendarContract.Instances.END);
+                int idxAllDay = cursor.getColumnIndexOrThrow(CalendarContract.Instances.ALL_DAY);
+                int idxCalendar = cursor.getColumnIndexOrThrow(CalendarContract.Instances.CALENDAR_DISPLAY_NAME);
+
+                SimpleDateFormat localDateFmt = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+                localDateFmt.setTimeZone(TimeZone.getDefault());
+                SimpleDateFormat utcDateFmt = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+                utcDateFmt.setTimeZone(TimeZone.getTimeZone("UTC"));
+                SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", Locale.US);
+                timeFmt.setTimeZone(TimeZone.getDefault());
+
+                while (cursor.moveToNext() && count < MAX_EVENTS) {
+                    long eventId = cursor.getLong(idxEventId);
+                    long begin = cursor.getLong(idxBegin);
+                    if (begin <= 0) {
+                        continue;
+                    }
+                    long end = cursor.getLong(idxEnd);
+                    boolean allDay = cursor.getInt(idxAllDay) == 1;
+                    String title = cursor.getString(idxTitle);
+                    if (title == null || title.trim().isEmpty()) {
+                        title = "(无标题)";
+                    }
+                    String location = cursor.getString(idxLocation);
+                    String calendarName = cursor.getString(idxCalendar);
+
+                    Date beginDate = new Date(begin);
+                    // CalendarContract stores ALL_DAY instances at UTC midnight;
+                    // format those in UTC so all-day events never shift a day.
+                    String dateStr = allDay ? utcDateFmt.format(beginDate) : localDateFmt.format(beginDate);
+
+                    JSObject ev = new JSObject();
+                    ev.put("id", eventId);
+                    ev.put("title", title);
+                    ev.put("loc", location == null ? "" : location);
+                    ev.put("begin", begin);
+                    ev.put("end", end);
+                    ev.put("allDay", allDay);
+                    ev.put("date", dateStr);
+                    ev.put("time", allDay ? "全天" : timeFmt.format(beginDate));
+                    ev.put("calendar", calendarName == null ? "" : calendarName);
+                    events.put(ev);
+                    count++;
+                }
+            }
+
+            JSObject result = new JSObject();
+            result.put("events", events);
+            result.put("count", count);
+            call.resolve(result);
+        } catch (Exception e) {
+            String reason = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            call.reject("读取系统日历失败: " + reason);
+        } finally {
+            if (cursor != null) {
+                try {
+                    cursor.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+}
+"""
+
 
 def patch_java():
     main_activity = None
@@ -519,12 +682,19 @@ def patch_java():
     for filename, template in (
         ("DynamicIconHelper.java", DYNAMIC_ICON_HELPER_JAVA),
         ("DateChangeReceiver.java", DATE_CHANGE_RECEIVER_JAVA),
+        ("SystemCalendarPlugin.java", SYSTEM_CALENDAR_PLUGIN_JAVA),
     ):
         dest = os.path.join(java_dir, filename)
         with open(dest, "w", encoding="utf-8") as f:
             f.write(template.replace("__PACKAGE__", pkg))
-    print(f"[java] wrote DynamicIconHelper.java + DateChangeReceiver.java ({pkg})")
+    print(
+        f"[java] wrote DynamicIconHelper.java + DateChangeReceiver.java + "
+        f"SystemCalendarPlugin.java ({pkg})"
+    )
 
+    changed = False
+
+    # 1) Keep the dynamic launcher icon synced when the app leaves the foreground.
     if "DynamicIconHelper.updateToday" not in src:
         method = (
             "\n    @Override\n"
@@ -538,11 +708,55 @@ def patch_java():
             print("[skip] unexpected MainActivity.java structure")
             return
         src = src[:idx].rstrip() + "\n" + method + src[idx:]
-        with open(main_activity, "w", encoding="utf-8") as f:
-            f.write(src)
+        changed = True
         print("[java] MainActivity.onStop() -> DynamicIconHelper.updateToday(this)")
     else:
         print("[java] MainActivity.onStop() already patched")
+
+    # 2) Register SystemCalendarPlugin before super.onCreate (Capacitor 6).
+    if "import android.os.Bundle;" not in src:
+        src = re.sub(
+            r"(^\s*package\s+[\w.]+\s*;\s*\n)",
+            r"\1\nimport android.os.Bundle;\n",
+            src,
+            count=1,
+            flags=re.M,
+        )
+        changed = True
+        print("[java] MainActivity: added import android.os.Bundle;")
+
+    if "registerPlugin(SystemCalendarPlugin.class)" not in src:
+        create_re = re.compile(
+            r"(public\s+void\s+onCreate\s*\(\s*Bundle\s+\w+\s*\)\s*\{)"
+        )
+        match = create_re.search(src)
+        if match:
+            src = (
+                src[: match.end()]
+                + "\n        registerPlugin(SystemCalendarPlugin.class);"
+                + src[match.end():]
+            )
+        else:
+            method = (
+                "\n    @Override\n"
+                "    public void onCreate(Bundle savedInstanceState) {\n"
+                "        registerPlugin(SystemCalendarPlugin.class);\n"
+                "        super.onCreate(savedInstanceState);\n"
+                "    }\n"
+            )
+            idx = src.rfind("}")
+            if idx < 0:
+                print("[skip] unexpected MainActivity.java structure")
+                return
+            src = src[:idx].rstrip() + "\n" + method + src[idx:]
+        changed = True
+        print("[java] MainActivity.onCreate() -> registerPlugin(SystemCalendarPlugin.class)")
+    else:
+        print("[java] MainActivity.onCreate() already patched")
+
+    if changed:
+        with open(main_activity, "w", encoding="utf-8") as f:
+            f.write(src)
 
 
 def generate_day_icons():

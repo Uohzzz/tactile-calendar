@@ -782,6 +782,9 @@
   .sheet {
     width: 100%;
     max-width: 400px;
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
     background: var(--surface);
     border-radius: 28px;
     padding: 22px 20px 20px;
@@ -958,6 +961,78 @@
     height: 16px;
   }
 
+  .settings-section-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--ink-muted);
+    margin: 16px 4px 8px;
+  }
+
+  .ics-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .ics-actions .btn {
+    height: 46px;
+    font-size: 13.5px;
+    padding: 0 6px;
+  }
+
+  .setting-row.action-btn {
+    width: 100%;
+    border: none;
+    font-family: inherit;
+    text-align: left;
+    color: var(--ink);
+    transition: transform 0.14s var(--ease-out), box-shadow 0.18s var(--ease-out);
+  }
+
+  .setting-row.action-btn:active {
+    transform: scale(0.985);
+    box-shadow:
+      inset 4px 4px 9px var(--inset-dark),
+      inset -4px -4px 9px var(--inset-light);
+  }
+
+  .setting-row.action-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  .row-chevron {
+    color: var(--ink-muted);
+    flex-shrink: 0;
+    margin-left: 8px;
+  }
+
+  .ics-status {
+    display: none;
+    margin-top: 4px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    background: var(--well);
+    box-shadow:
+      inset 2px 2px 5px var(--inset-dark),
+      inset -2px -2px 5px var(--inset-light);
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.45;
+    color: var(--ink-soft);
+    word-break: break-word;
+  }
+
+  .ics-status.show {
+    display: block;
+  }
+
+  .ics-status.error {
+    color: var(--accent);
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
       transition-duration: 0.01ms !important;
@@ -1077,7 +1152,7 @@
 
   <!-- Settings Sheet -->
   <div class="backdrop" id="setBackdrop" role="dialog" aria-modal="true" aria-labelledby="setTitle">
-    <div class="sheet">
+    <div class="sheet settings-sheet">
       <div class="sheet-head">
         <div class="sheet-title" id="setTitle">显示设置</div>
       </div>
@@ -1116,6 +1191,20 @@
         </div>
         <div class="toggle" id="togDark"></div>
       </div>
+      <div class="settings-section-label">日历导入与备份</div>
+      <div class="ics-actions">
+        <button class="btn btn-ghost" id="btnImportIcs" type="button">导入日历 (.ics)</button>
+        <button class="btn btn-ghost" id="btnExportIcs" type="button">导出备份 (.ics)</button>
+      </div>
+      <input type="file" id="icsFileInput" accept=".ics,text/calendar,application/octet-stream" hidden>
+      <button class="setting-row action-btn" id="btnSyncSysCal" type="button" style="display:none;">
+        <div>
+          <span>同步手机系统日历</span>
+          <small>读取系统日历（过去 30 天至未来 180 天），自动去重导入</small>
+        </div>
+        <svg class="row-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+      <div class="ics-status" id="icsStatus" role="status" aria-live="polite"></div>
       <div class="sheet-actions">
         <button class="btn btn-ghost" id="btnSetToday">回到今天</button>
         <button class="btn btn-primary" id="btnSetClose">完成</button>
@@ -1843,6 +1932,525 @@
     localStorage.setItem('pref:theme', next);
     syncSettingUI();
   });
+
+  // === ICS_CORE_START ===
+  // Pure RFC 5545 helpers used by .ics import / export (zero external libs)
+  const ICS_DAY_MAP = { SU: 0, MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6 };
+
+  function icsUnescape(v) {
+    return String(v == null ? '' : v)
+      .replace(/\\[nN]/g, '\n')
+      .replace(/\\,/g, ',')
+      .replace(/\\;/g, ';')
+      .replace(/\\\\/g, '\\');
+  }
+
+  function icsEscape(v) {
+    return String(v == null ? '' : v)
+      .replace(/\\/g, '\\\\')
+      .replace(/\r?\n/g, '\\n')
+      .replace(/;/g, '\\;')
+      .replace(/,/g, '\\,');
+  }
+
+  function icsPad2(n) { return String(n).padStart(2, '0'); }
+
+  function icsFmtDate(dt) {
+    return dt.getFullYear() + '-' + icsPad2(dt.getMonth() + 1) + '-' + icsPad2(dt.getDate());
+  }
+
+  function icsFmtTime(dt) {
+    return icsPad2(dt.getHours()) + ':' + icsPad2(dt.getMinutes());
+  }
+
+  function icsUnfold(text) {
+    return String(text || '').replace(/^\uFEFF/, '').replace(/\r?\n[ \t]/g, '');
+  }
+
+  function icsParseDateValue(raw) {
+    const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?)?(Z)?$/i.exec(String(raw || '').trim());
+    if (!m) return null;
+    return {
+      y: Number(m[1]), mo: Number(m[2]), d: Number(m[3]),
+      h: m[4] !== undefined ? Number(m[4]) : 0,
+      mi: m[5] !== undefined ? Number(m[5]) : 0,
+      s: m[6] !== undefined ? Number(m[6]) : 0,
+      hasTime: m[4] !== undefined,
+      utc: (m[7] || '').toUpperCase() === 'Z',
+    };
+  }
+
+  function icsZonedWallToDate(p, tzid) {
+    const wallUtc = Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.s);
+    try {
+      const fmt = new Intl.DateTimeFormat('en-US', {
+        timeZone: tzid,
+        hourCycle: 'h23',
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+      });
+      let instant = wallUtc;
+      for (let i = 0; i < 2; i++) {
+        const parts = {};
+        fmt.formatToParts(new Date(instant)).forEach(pt => {
+          if (pt.type !== 'literal') parts[pt.type] = pt.value;
+        });
+        const shownUtc = Date.UTC(
+          Number(parts.year), Number(parts.month) - 1, Number(parts.day),
+          parts.hour === '24' ? 0 : Number(parts.hour),
+          Number(parts.minute), Number(parts.second)
+        );
+        instant = wallUtc - (shownUtc - instant);
+      }
+      return new Date(instant);
+    } catch (e) {
+      return new Date(p.y, p.mo - 1, p.d, p.h, p.mi, p.s);
+    }
+  }
+
+  function icsParseProps(left) {
+    const segs = left.split(';');
+    const name = (segs[0] || '').trim().toUpperCase();
+    const params = {};
+    for (let i = 1; i < segs.length; i++) {
+      const eq = segs[i].indexOf('=');
+      if (eq < 0) continue;
+      params[segs[i].slice(0, eq).trim().toUpperCase()] =
+        segs[i].slice(eq + 1).trim().replace(/^"|"$/g, '');
+    }
+    return { name, params };
+  }
+
+  function icsSplitEvents(text) {
+    const lines = icsUnfold(text).split(/\r?\n/);
+    const events = [];
+    let cur = null;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const upper = line.trim().toUpperCase();
+      if (upper === 'BEGIN:VEVENT') { cur = {}; continue; }
+      if (upper === 'END:VEVENT') { if (cur) events.push(cur); cur = null; continue; }
+      if (!cur) continue;
+      const colon = line.indexOf(':');
+      if (colon < 0) continue;
+      const prop = icsParseProps(line.slice(0, colon));
+      const value = line.slice(colon + 1);
+      if (prop.name && !(prop.name in cur)) cur[prop.name] = { value, params: prop.params };
+    }
+    return events;
+  }
+
+  function icsParseRRule(str) {
+    const out = {};
+    String(str || '').split(';').forEach(seg => {
+      const eq = seg.indexOf('=');
+      if (eq > 0) out[seg.slice(0, eq).trim().toUpperCase()] = seg.slice(eq + 1).trim();
+    });
+    return out;
+  }
+
+  function icsExpandEvent(ev, opts) {
+    const startProp = ev.DTSTART;
+    if (!startProp) return [];
+    const p = icsParseDateValue(startProp.value);
+    if (!p) return [];
+    const valueType = (startProp.params.VALUE || '').toUpperCase();
+    const allDay = valueType === 'DATE' || !p.hasTime;
+    const title = icsUnescape(ev.SUMMARY ? ev.SUMMARY.value : '').trim() || '(无标题)';
+    const loc = icsUnescape(ev.LOCATION ? ev.LOCATION.value : '').trim();
+    const uid = ev.UID ? String(ev.UID.value).trim() : '';
+    let start;
+    if (allDay) {
+      start = new Date(p.y, p.mo - 1, p.d, 0, 0, 0, 0);
+    } else if (p.utc) {
+      start = new Date(Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.s));
+    } else if (startProp.params.TZID) {
+      start = icsZonedWallToDate(p, startProp.params.TZID);
+    } else {
+      start = new Date(p.y, p.mo - 1, p.d, p.h, p.mi, p.s);
+    }
+    if (isNaN(start.getTime())) return [];
+
+    const make = (dt) => allDay
+      ? { date: icsFmtDate(dt), time: '全天', allDay: true, title, loc, uid }
+      : { date: icsFmtDate(dt), time: icsFmtTime(dt), allDay: false, title, loc, uid };
+
+    if (!ev.RRULE) return [make(start)];
+
+    const rule = icsParseRRule(ev.RRULE.value);
+    const freq = (rule.FREQ || '').toUpperCase();
+    if (freq !== 'DAILY' && freq !== 'WEEKLY' && freq !== 'MONTHLY') return [make(start)];
+
+    const interval = Math.max(1, parseInt(rule.INTERVAL || '1', 10) || 1);
+    const count = rule.COUNT ? Math.max(1, parseInt(rule.COUNT, 10) || 1) : null;
+    let until = null;
+    if (rule.UNTIL) {
+      const up = icsParseDateValue(rule.UNTIL);
+      if (up) {
+        if (up.utc) until = new Date(Date.UTC(up.y, up.mo - 1, up.d, up.h, up.mi, up.s));
+        else if (!up.hasTime) until = new Date(up.y, up.mo - 1, up.d, 23, 59, 59);
+        else if (startProp.params.TZID) until = icsZonedWallToDate(up, startProp.params.TZID);
+        else until = new Date(up.y, up.mo - 1, up.d, up.h, up.mi, up.s);
+      }
+    }
+
+    const now = opts.now;
+    let horizonEnd = new Date(now.getFullYear(), now.getMonth() + opts.horizonMonths, now.getDate(), 23, 59, 59);
+    if (start > horizonEnd) horizonEnd = new Date(start.getTime() + 1000);
+    if (until && until < horizonEnd) horizonEnd = until;
+    const windowStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - opts.windowPastDays, 0, 0, 0, 0);
+
+    const out = [];
+    let generated = 0;
+    let iter = 0;
+    const MAX_ITER = 5000;
+    const countReached = () => count !== null && generated >= count;
+
+    const push = (dt) => {
+      generated++;
+      if (dt >= windowStart) out.push(make(dt));
+      return out.length < opts.maxPerEvent;
+    };
+
+    const byDayList = rule.BYDAY
+      ? rule.BYDAY.split(',').map(s => ICS_DAY_MAP[s.trim().slice(-2).toUpperCase()]).filter(v => v !== undefined)
+      : null;
+
+    if (freq === 'DAILY') {
+      while (iter < MAX_ITER && !countReached()) {
+        const dt = new Date(start.getFullYear(), start.getMonth(), start.getDate() + iter * interval,
+          start.getHours(), start.getMinutes(), start.getSeconds());
+        if (dt > horizonEnd) break;
+        iter++;
+        if (byDayList && byDayList.length && !byDayList.includes(dt.getDay())) continue;
+        if (!push(dt)) break;
+      }
+    } else if (freq === 'WEEKLY') {
+      const weekdays = (byDayList && byDayList.length ? byDayList : [start.getDay()])
+        .slice().sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+      const startMonOffset = (start.getDay() + 6) % 7;
+      for (let w = 0; iter < MAX_ITER && !countReached(); w++) {
+        const wkBase = new Date(start.getFullYear(), start.getMonth(), start.getDate() - startMonOffset + w * 7 * interval);
+        if (wkBase > horizonEnd) break;
+        for (let j = 0; j < weekdays.length; j++) {
+          if (countReached()) break;
+          const wd = weekdays[j];
+          const off = (wd + 6) % 7;
+          const dt = new Date(wkBase.getFullYear(), wkBase.getMonth(), wkBase.getDate() + off,
+            start.getHours(), start.getMinutes(), start.getSeconds());
+          if (dt < start || dt > horizonEnd) continue;
+          iter++;
+          if (!push(dt)) return out;
+          if (iter >= MAX_ITER) break;
+        }
+      }
+    } else {
+      const monthDays = (rule.BYMONTHDAY
+        ? rule.BYMONTHDAY.split(',').map(s => parseInt(s.trim(), 10)).filter(n => n >= 1 && n <= 31)
+        : [start.getDate()]).slice().sort((a, b) => a - b);
+      for (let m = 0; iter < MAX_ITER && !countReached(); m++) {
+        const firstOfMonth = new Date(start.getFullYear(), start.getMonth() + m * interval, 1);
+        if (firstOfMonth > horizonEnd) break;
+        const dim = new Date(firstOfMonth.getFullYear(), firstOfMonth.getMonth() + 1, 0).getDate();
+        for (let j = 0; j < monthDays.length; j++) {
+          if (countReached()) break;
+          const day = monthDays[j];
+          if (day > dim) continue;
+          const dt = new Date(firstOfMonth.getFullYear(), firstOfMonth.getMonth(), day,
+            start.getHours(), start.getMinutes(), start.getSeconds());
+          if (dt < start || dt > horizonEnd) continue;
+          iter++;
+          if (!push(dt)) return out;
+        }
+        if (monthDays.length === 0) break;
+      }
+    }
+    return out;
+  }
+
+  function parseICS(text, options) {
+    const now = (options && options.now) || new Date();
+    const opts = {
+      now,
+      maxPerEvent: (options && options.maxPerEvent) || 120,
+      maxTotal: (options && options.maxTotal) || 500,
+      windowPastDays: options && options.windowPastDays != null ? options.windowPastDays : 30,
+      horizonMonths: options && options.horizonMonths != null ? options.horizonMonths : 12,
+    };
+    const out = [];
+    const events = icsSplitEvents(text);
+    for (let i = 0; i < events.length && out.length < opts.maxTotal; i++) {
+      const inst = icsExpandEvent(events[i], opts);
+      for (let j = 0; j < inst.length && out.length < opts.maxTotal; j++) out.push(inst[j]);
+    }
+    return out;
+  }
+
+  function icsHash(str) {
+    let h = 5381;
+    const s = String(str || '');
+    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+    return h.toString(36);
+  }
+
+  function icsFoldLine(line) {
+    const s = String(line);
+    if (s.length <= 75) return s;
+    const chunks = [];
+    let i = 0;
+    while (i < s.length) {
+      const take = i === 0 ? 75 : 74;
+      chunks.push(s.slice(i, i + take));
+      i += take;
+    }
+    return chunks.join('\r\n ');
+  }
+
+  function icsUtcStamp(dt) {
+    return dt.getUTCFullYear() + icsPad2(dt.getUTCMonth() + 1) + icsPad2(dt.getUTCDate()) +
+      'T' + icsPad2(dt.getUTCHours()) + icsPad2(dt.getUTCMinutes()) + icsPad2(dt.getUTCSeconds()) + 'Z';
+  }
+
+  function buildICSFromEvents(events, now) {
+    const stamp = icsUtcStamp(now instanceof Date ? now : new Date());
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Kairos//Calendar//ZH',
+      'CALSCALE:GREGORIAN',
+      'X-WR-CALNAME:Kairos',
+    ];
+    (events || []).forEach((ev, idx) => {
+      if (!ev || !ev.date || !ev.title) return;
+      const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ev.date));
+      if (!dm) return;
+      const allDay = !!ev.allDay || ev.time === '全天';
+      const ymd = dm[1] + dm[2] + dm[3];
+      const uidVal = ev.uid
+        ? String(ev.uid) + '#' + ev.date
+        : ('kairos-' + idx + '-' + icsHash(ev.date + '|' + (ev.time || '') + '|' + ev.title) + '@kairos.local');
+      lines.push('BEGIN:VEVENT');
+      lines.push('UID:' + icsEscape(uidVal));
+      lines.push('DTSTAMP:' + stamp);
+      if (allDay) {
+        lines.push('DTSTART;VALUE=DATE:' + ymd);
+        const next = new Date(Date.UTC(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]) + 1));
+        lines.push('DTEND;VALUE=DATE:' + next.getUTCFullYear() + icsPad2(next.getUTCMonth() + 1) + icsPad2(next.getUTCDate()));
+      } else {
+        const tm = /^(\d{1,2}):(\d{2})/.exec(String(ev.time || '18:00'));
+        const hh = tm ? icsPad2(Number(tm[1])) : '18';
+        const mm = tm ? tm[2] : '00';
+        lines.push('DTSTART:' + ymd + 'T' + hh + mm + '00');
+      }
+      lines.push('SUMMARY:' + icsEscape(ev.title));
+      if (ev.loc) lines.push('LOCATION:' + icsEscape(ev.loc));
+      lines.push('END:VEVENT');
+    });
+    lines.push('END:VCALENDAR');
+    return lines.map(icsFoldLine).join('\r\n') + '\r\n';
+  }
+  // === ICS_CORE_END ===
+
+  // --- .ics import / export + Android system calendar sync (Settings sheet) ---
+  const icsFileInput = document.getElementById('icsFileInput');
+  const icsStatusEl = document.getElementById('icsStatus');
+  const sysCalBtn = document.getElementById('btnSyncSysCal');
+
+  function detectSysCalPlugin() {
+    try {
+      if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SystemCalendar) {
+        return window.Capacitor.Plugins.SystemCalendar;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function refreshSysCalRow() {
+    if (!sysCalBtn) return;
+    sysCalBtn.style.display = detectSysCalPlugin() ? '' : 'none';
+  }
+  refreshSysCalRow();
+
+  function setIcsStatus(msg, isError) {
+    if (!icsStatusEl) return;
+    icsStatusEl.textContent = msg;
+    icsStatusEl.classList.toggle('error', !!isError);
+    icsStatusEl.classList.add('show');
+  }
+
+  function eventDedupKey(ev) {
+    const allDay = !!ev.allDay || ev.time === '全天';
+    const time = allDay ? '全天' : String(ev.time || '');
+    return String(ev.date || '') + '|' + time + '|' + String(ev.title || '').trim();
+  }
+
+  function collectExistingDedup() {
+    const uids = new Set();
+    const triples = new Set();
+    getCustomEvents().forEach(ev => {
+      if (ev.uid) uids.add(String(ev.uid) + '|' + ev.date);
+      triples.add(eventDedupKey(ev));
+    });
+    getSeededStateEvents().forEach(ev => triples.add(eventDedupKey(ev)));
+    return { uids, triples };
+  }
+
+  function importIcsInstances(instances) {
+    const { uids, triples } = collectExistingDedup();
+    let added = 0;
+    let dup = 0;
+    instances.forEach((it, idx) => {
+      if (!it || !it.date || !it.title) return;
+      const uid = it.uid ? String(it.uid) : '';
+      const uidKey = uid ? uid + '|' + it.date : '';
+      const triple = eventDedupKey(it);
+      if ((uidKey && uids.has(uidKey)) || triples.has(triple)) { dup++; return; }
+      const hash = icsHash(uidKey || triple);
+      const baseKey = 'ev:ics-' + hash + '-' + idx;
+      let key = baseKey;
+      let n = 0;
+      while (localStorage.getItem(key)) { n++; key = baseKey + '-' + n; }
+      const saved = {
+        date: it.date,
+        time: it.time,
+        allDay: !!it.allDay,
+        title: it.title,
+        loc: it.loc || '',
+        cat: 'ics',
+      };
+      if (uid) saved.uid = uid;
+      localStorage.setItem(key, JSON.stringify(saved));
+      if (uidKey) uids.add(uidKey);
+      triples.add(triple);
+      added++;
+    });
+    return { added, dup };
+  }
+
+  function importSystemCalendarEvents(rawEvents) {
+    const { triples } = collectExistingDedup();
+    let added = 0;
+    let dup = 0;
+    const stamp = Date.now().toString(36);
+    (rawEvents || []).forEach((raw, idx) => {
+      if (!raw || !raw.date || !raw.title) return;
+      const allDay = !!raw.allDay || raw.time === '全天';
+      const item = {
+        date: String(raw.date),
+        time: allDay ? '全天' : String(raw.time || '00:00'),
+        allDay,
+        title: String(raw.title),
+        loc: raw.loc ? String(raw.loc) : '',
+        cat: 'syscal',
+        sysId: raw.id != null ? String(raw.id) : '',
+      };
+      const triple = eventDedupKey(item);
+      if (triples.has(triple)) { dup++; return; }
+      const baseKey = item.sysId
+        ? ('ev:syscal-' + item.sysId + '-' + item.date)
+        : ('ev:syscal-' + stamp + '-' + idx);
+      let key = baseKey;
+      let n = 0;
+      while (localStorage.getItem(key)) { n++; key = baseKey + '-' + n; }
+      localStorage.setItem(key, JSON.stringify(item));
+      triples.add(triple);
+      added++;
+    });
+    return { added, dup };
+  }
+
+  if (icsFileInput) {
+    document.getElementById('btnImportIcs').addEventListener('click', () => {
+      playFeedback('tick');
+      icsFileInput.value = '';
+      icsFileInput.click();
+    });
+    icsFileInput.addEventListener('change', () => {
+      const file = icsFileInput.files && icsFileInput.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const text = String(reader.result || '');
+          const instances = parseICS(text);
+          if (!instances.length) {
+            setIcsStatus('未在文件中找到可导入的日程', true);
+            icsFileInput.value = '';
+            return;
+          }
+          const res = importIcsInstances(instances);
+          if (res.added > 0) playFeedback('save');
+          renderGrid();
+          renderAgenda();
+          const skip = res.dup > 0 ? '（跳过 ' + res.dup + ' 条重复）' : '';
+          setIcsStatus('已导入 ' + res.added + ' 条日程' + skip);
+        } catch (e) {
+          setIcsStatus('导入失败：文件格式无法解析', true);
+        }
+        icsFileInput.value = '';
+      };
+      reader.onerror = () => {
+        setIcsStatus('导入失败：无法读取文件', true);
+        icsFileInput.value = '';
+      };
+      reader.readAsText(file, 'utf-8');
+    });
+  }
+
+  document.getElementById('btnExportIcs').addEventListener('click', () => {
+    try {
+      const events = getCustomEvents().sort((a, b) =>
+        String(a.date || '').localeCompare(String(b.date || '')) ||
+        String(a.time || '').localeCompare(String(b.time || '')));
+      const content = buildICSFromEvents(events, new Date());
+      const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'kairos-calendar.ics';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      playFeedback('save');
+      setIcsStatus('已导出 ' + events.length + ' 条日程');
+    } catch (e) {
+      setIcsStatus('导出失败：浏览器不支持文件下载', true);
+    }
+  });
+
+  if (sysCalBtn) {
+    sysCalBtn.addEventListener('click', async () => {
+      const plugin = detectSysCalPlugin();
+      if (!plugin) return;
+      playFeedback('tick');
+      sysCalBtn.disabled = true;
+      setIcsStatus('正在读取系统日历…');
+      try {
+        const res = await plugin.readEvents();
+        const list = (res && res.events) || [];
+        const result = importSystemCalendarEvents(list);
+        if (result.added > 0) playFeedback('save');
+        renderGrid();
+        renderAgenda();
+        const skip = result.dup > 0 ? '，跳过 ' + result.dup + ' 条重复' : '';
+        setIcsStatus('已同步 ' + result.added + ' 条' + skip);
+      } catch (e) {
+        const msg = (e && e.message) ? e.message : '请允许日历读取权限后重试';
+        setIcsStatus('同步失败：' + msg, true);
+      } finally {
+        sysCalBtn.disabled = false;
+      }
+    });
+  }
+
+  const btnSettingsEl = document.getElementById('btnSettings');
+  if (btnSettingsEl) {
+    btnSettingsEl.addEventListener('click', () => {
+      refreshSysCalRow();
+      if (icsStatusEl) icsStatusEl.classList.remove('show');
+    });
+  }
 
   window.addEventListener('resize', () => positionActiveKey());
 
