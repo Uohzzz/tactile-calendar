@@ -534,7 +534,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 4px;
+    gap: 2px;
     cursor: pointer;
     border-radius: 14px;
     user-select: none;
@@ -568,6 +568,58 @@
   .day-num {
     line-height: 1;
   }
+
+  .day-lunar {
+    font-size: 9.5px;
+    line-height: 1;
+    font-weight: 500;
+    color: var(--ink-muted);
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+  .day-cell.other-month .day-lunar { color: var(--ink-dim); }
+  .day-cell.selected .day-lunar { color: var(--accent); opacity: 0.85; }
+
+  .day-badge {
+    position: absolute;
+    top: 1px;
+    right: 3px;
+    font-size: 9px;
+    line-height: 1;
+    font-weight: 700;
+    padding: 2px 3px;
+    border-radius: 5px;
+    pointer-events: none;
+  }
+  .day-badge.rest { color: var(--accent); background: var(--accent-soft); }
+  .day-badge.work { color: var(--ink-soft); background: rgba(143, 155, 167, 0.18); }
+  .day-cell.other-month .day-badge { opacity: 0.55; }
+
+  .hero-lunar {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink-muted);
+  }
+  .hero-lunar .rest { color: var(--accent); font-weight: 700; }
+  .hero-lunar .work { color: var(--ink-soft); font-weight: 700; }
+
+  .field select {
+    width: 100%;
+    height: 44px;
+    border-radius: 14px;
+    border: none;
+    outline: none;
+    background: var(--well);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 14px;
+    padding: 0 14px;
+    box-shadow:
+      inset 3px 3px 7px var(--inset-dark),
+      inset -3px -3px 7px var(--inset-light);
+  }
+  .scope-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
+  .scope-actions .btn { flex: none; width: 100%; }
 
   .dots {
     display: flex;
@@ -1144,6 +1196,7 @@
             <span class="hero-wk-badge" id="heroWkBadge"></span>
             <div class="hero-weekday" id="heroWeekday">星期二</div>
           </div>
+          <div class="hero-lunar" id="heroLunar"></div>
           <div class="hero-month-row">
             <button class="nav-arrow" id="btnPrev" aria-label="上一周或上一月">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
@@ -1220,6 +1273,22 @@
           <input id="evEndTimeInput" type="time">
         </div>
       </div>
+      <div class="row-2" id="evRecurRow">
+        <div class="field">
+          <label for="evRecurInput">重复</label>
+          <select id="evRecurInput">
+            <option value="">不重复</option>
+            <option value="daily">每天</option>
+            <option value="weekly">每周</option>
+            <option value="monthly">每月</option>
+            <option value="yearly">每年</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="evRecurUntilInput">重复截止（选填）</label>
+          <input id="evRecurUntilInput" type="date">
+        </div>
+      </div>
       <div class="field">
         <label for="evLocInput">地点（选填）</label>
         <input id="evLocInput" type="text" placeholder="家里 / 朝阳区" maxlength="40">
@@ -1228,6 +1297,21 @@
       <div class="sheet-actions">
         <button class="btn btn-ghost" id="btnAddCancel">取消</button>
         <button class="btn btn-primary" id="btnAddSave">添加</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Recurrence scope Sheet -->
+  <div class="backdrop" id="scopeBackdrop" role="dialog" aria-modal="true" aria-labelledby="scopeTitle">
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="sheet-title" id="scopeTitle">重复日程</div>
+      </div>
+      <div class="search-empty" id="scopeText" style="text-align:left;padding:0 2px 12px;">这是重复日程的一次安排。</div>
+      <div class="scope-actions">
+        <button class="btn btn-primary" id="btnScopeSingle" type="button">仅此一次</button>
+        <button class="btn btn-ghost" id="btnScopeSeries" type="button">整个系列</button>
+        <button class="btn btn-ghost" id="btnScopeCancel" type="button">取消</button>
       </div>
     </div>
   </div>
@@ -1459,6 +1543,204 @@
     return dt;
   }
 
+
+  // === Lunar calendar (1900-2100) + CN holidays ===
+  // Each entry encodes one lunar year: low 4 bits = leap month (0 = none),
+  // bit (0x10000 >> m) = month m has 30 days (else 29), bit 0x10000 =
+  // leap month has 30 days. Base date: 1900-01-31 = lunar 1900-01-01.
+  const LUNAR_INFO = [
+    0x04bd8, 0x04ae0, 0x0a570, 0x054d5, 0x0d260, 0x0d950, 0x16554, 0x056a0, 0x09ad0, 0x055d2,
+    0x04ae0, 0x0a5b6, 0x0a4d0, 0x0d250, 0x1d255, 0x0b540, 0x0d6a0, 0x0ada2, 0x095b0, 0x14977,
+    0x04970, 0x0a4b0, 0x0b4b5, 0x06a50, 0x06d40, 0x1ab54, 0x02b60, 0x09570, 0x052f2, 0x04970,
+    0x06566, 0x0d4a0, 0x0ea50, 0x16a95, 0x05ad0, 0x02b60, 0x186e3, 0x092e0, 0x1c8d7, 0x0c950,
+    0x0d4a0, 0x1d8a6, 0x0b550, 0x056a0, 0x1a5b4, 0x025d0, 0x092d0, 0x0d2b2, 0x0a950, 0x0b557,
+    0x06ca0, 0x0b550, 0x15355, 0x04da0, 0x0a5b0, 0x14573, 0x052b0, 0x0a9a8, 0x0e950, 0x06aa0,
+    0x0aea6, 0x0ab50, 0x04b60, 0x0aae4, 0x0a570, 0x05260, 0x0f263, 0x0d950, 0x05b57, 0x056a0,
+    0x096d0, 0x04dd5, 0x04ad0, 0x0a4d0, 0x0d4d4, 0x0d250, 0x0d558, 0x0b540, 0x0b6a0, 0x195a6,
+    0x095b0, 0x049b0, 0x0a974, 0x0a4b0, 0x0b27a, 0x06a50, 0x06d40, 0x0af46, 0x0ab60, 0x09570,
+    0x04af5, 0x04970, 0x064b0, 0x074a3, 0x0ea50, 0x06b58, 0x05ac0, 0x0ab60, 0x096d5, 0x092e0,
+    0x0c960, 0x0d954, 0x0d4a0, 0x0da50, 0x07552, 0x056a0, 0x0abb7, 0x025d0, 0x092d0, 0x0cab5,
+    0x0a950, 0x0b4a0, 0x0baa4, 0x0ad50, 0x055d9, 0x04ba0, 0x0a5b0, 0x15176, 0x052b0, 0x0a930,
+    0x07954, 0x06aa0, 0x0ad50, 0x05b52, 0x04b60, 0x0a6e6, 0x0a4e0, 0x0d260, 0x0ea65, 0x0d530,
+    0x05aa0, 0x076a3, 0x096d0, 0x04afb, 0x04ad0, 0x0a4d0, 0x1d0b6, 0x0d250, 0x0d520, 0x0dd45,
+    0x0b5a0, 0x056d0, 0x055b2, 0x049b0, 0x0a577, 0x0a4b0, 0x0aa50, 0x1b255, 0x06d20, 0x0ada0,
+    0x14b63, 0x09370, 0x049f8, 0x04970, 0x064b0, 0x168a6, 0x0ea50, 0x06aa0, 0x1a6c4, 0x0aae0,
+    0x092e0, 0x0d2e3, 0x0c960, 0x0d557, 0x0d4a0, 0x0da50, 0x05d55, 0x056a0, 0x0a6d0, 0x055d4,
+    0x052d0, 0x0a9b8, 0x0a950, 0x0b4a0, 0x0b6a6, 0x0ad50, 0x055a0, 0x0aba4, 0x0a5b0, 0x052b0,
+    0x0b273, 0x06930, 0x07337, 0x06aa0, 0x0ad50, 0x14b55, 0x04b60, 0x0a570, 0x054e4, 0x0d160,
+    0x0e968, 0x0d520, 0x0daa0, 0x16aa6, 0x056d0, 0x04ae0, 0x0a9d4, 0x0a2d0, 0x0d150,
+    0x0f252, 0x0d520,
+  ];
+  const LUNAR_MONTH_NAMES = ['正月','二月','三月','四月','五月','六月','七月','八月','九月','十月','冬月','腊月'];
+  const LUNAR_DAY_NAMES = ['初一','初二','初三','初四','初五','初六','初七','初八','初九','初十',
+    '十一','十二','十三','十四','十五','十六','十七','十八','十九','二十',
+    '廿一','廿二','廿三','廿四','廿五','廿六','廿七','廿八','廿九','三十'];
+
+  function lunarYearDays(y) {
+    const info = LUNAR_INFO[y - 1900];
+    let sum = 348;
+    for (let bit = 0x8000; bit > 0x8; bit >>= 1) if (info & bit) sum++;
+    if (info & 0xf) sum += (info & 0x10000) ? 30 : 29;
+    return sum;
+  }
+  function lunarMonthDays(y, m, isLeap) {
+    const info = LUNAR_INFO[y - 1900];
+    if (isLeap) return (info & 0x10000) ? 30 : 29;
+    return (info & (0x10000 >> m)) ? 30 : 29;
+  }
+  // Returns {year, month, day, isLeap, monthName, dayName, label} or null
+  // outside 1900-01-31..2100-12-31.
+  function solarToLunar(iso) {
+    const dt = parseDate(iso);
+    let offset = Math.round((Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate()) -
+      Date.UTC(1900, 0, 31)) / 86400000);
+    if (offset < 0) return null;
+    let year = 1900;
+    while (year <= 2100) {
+      const yd = lunarYearDays(year);
+      if (offset < yd) break;
+      offset -= yd;
+      year++;
+    }
+    if (year > 2100) return null;
+    const leapMonth = LUNAR_INFO[year - 1900] & 0xf;
+    let month = 1;
+    let isLeap = false;
+    while (month <= 12) {
+      const md = lunarMonthDays(year, month, isLeap);
+      if (offset < md) break;
+      offset -= md;
+      if (leapMonth === month && !isLeap) {
+        isLeap = true;
+      } else {
+        isLeap = false;
+        month++;
+      }
+    }
+    if (month > 12) return null;
+    const day = offset + 1;
+    const monthName = (isLeap ? '闰' : '') + LUNAR_MONTH_NAMES[month - 1];
+    const dayName = LUNAR_DAY_NAMES[day - 1];
+    return {
+      year, month, day, isLeap, monthName, dayName,
+      label: day === 1 ? monthName : dayName,
+      full: '农历' + monthName + dayName,
+    };
+  }
+
+  // Mainland China public holidays / adjusted workdays.
+  // Sources: 国务院办公厅关于2026年部分节假日安排的通知 (国办发明电〔2025〕7号)
+  //          国务院办公厅关于2027年部分节假日安排的通知 (国办发明电〔2026〕10号)
+  // To add a year, append one entry keyed by year with 'rest' （休） and
+  // 'work' （班） date lists ('MM-DD' within that year).
+  const HOLIDAYS = {
+    '2026': {
+      rest: ['01-01','01-02','01-03',
+        '02-15','02-16','02-17','02-18','02-19','02-20','02-21','02-22','02-23',
+        '04-04','04-05','04-06',
+        '05-01','05-02','05-03','05-04','05-05',
+        '06-19','06-20','06-21',
+        '09-25','09-26','09-27',
+        '10-01','10-02','10-03','10-04','10-05','10-06','10-07'],
+      work: ['01-04','02-14','02-28','05-09','09-20','10-10'],
+    },
+    '2027': {
+      rest: ['01-01','01-02','01-03',
+        '02-05','02-06','02-07','02-08','02-09','02-10','02-11','02-12','02-13',
+        '04-03','04-04','04-05',
+        '05-01','05-02','05-03','05-04','05-05',
+        '06-09',
+        '09-15',
+        '10-01','10-02','10-03','10-04','10-05','10-06','10-07'],
+      work: ['01-31','02-14','05-08','09-26','10-09'],
+    },
+  };
+  const HOLIDAY_MAP = (() => {
+    const map = {};
+    Object.keys(HOLIDAYS).forEach(y => {
+      HOLIDAYS[y].rest.forEach(md => { map[y + '-' + md] = 'rest'; });
+      HOLIDAYS[y].work.forEach(md => { map[y + '-' + md] = 'work'; });
+    });
+    return map;
+  })();
+  function holidayKind(iso) { return HOLIDAY_MAP[iso] || ''; }
+
+  // === Recurring events ===
+  // A series is one ev:* record: {date: first occurrence, recur: {freq,
+  // interval?, until?, count?}, exdates?: ['YYYY-MM-DD', ...]}.
+  // Instances are expanded on render, never stored.
+  const RECUR_FREQS = ['daily', 'weekly', 'monthly', 'yearly'];
+  function isRecurring(ev) {
+    return !!(ev && ev.recur && RECUR_FREQS.includes(ev.recur.freq));
+  }
+  function diffDaysIso(a, b) { // b - a, in days
+    const da = parseDate(a), db = parseDate(b);
+    return Math.round((Date.UTC(db.getFullYear(), db.getMonth(), db.getDate()) -
+      Date.UTC(da.getFullYear(), da.getMonth(), da.getDate())) / 86400000);
+  }
+  // All occurrence dates of a series within [fromIso, toIso], ascending,
+  // honouring interval / until / count / exdates. Bounded iteration.
+  function recurDatesInRange(ev, fromIso, toIso, cap) {
+    const out = [];
+    if (!isRecurring(ev)) return out;
+    const limit = cap || 500;
+    const interval = Math.max(1, parseInt(ev.recur.interval, 10) || 1);
+    const until = ev.recur.until || '';
+    const count = ev.recur.count ? Math.max(1, parseInt(ev.recur.count, 10) || 1) : null;
+    const exdates = new Set(Array.isArray(ev.exdates) ? ev.exdates : []);
+    const start = parseDate(ev.date);
+    let generated = 0;
+    let iStart = 0;
+    if ((ev.recur.freq === 'daily' || ev.recur.freq === 'weekly') && fromIso > ev.date) {
+      // Fast-forward so very old daily/weekly series stay cheap to render.
+      const step = ev.recur.freq === 'daily' ? interval : 7 * interval;
+      iStart = Math.floor(diffDaysIso(ev.date, fromIso) / step);
+      generated = iStart;
+    }
+    for (let i = iStart; i < iStart + 20000; i++) {
+      let dt = null;
+      if (ev.recur.freq === 'daily') {
+        dt = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i * interval);
+      } else if (ev.recur.freq === 'weekly') {
+        dt = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i * 7 * interval);
+      } else if (ev.recur.freq === 'monthly') {
+        const base = new Date(start.getFullYear(), start.getMonth() + i * interval, 1);
+        if (start.getDate() > new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate()) {
+          // e.g. Jan 31 series skips February; still bounded by until/range
+          if (fmtDate(base) > toIso && (!until || fmtDate(base) > until)) break;
+          if (until && fmtDate(base) > until) break;
+          if (fmtDate(base) > toIso) break;
+          continue;
+        }
+        dt = new Date(base.getFullYear(), base.getMonth(), start.getDate());
+      } else { // yearly; Feb 29 series only occurs in leap years
+        const y = start.getFullYear() + i * interval;
+        if (start.getMonth() === 1 && start.getDate() === 29 &&
+            new Date(y, 2, 0).getDate() < 29) {
+          if (y + '-12-31' > toIso && y > Number(toIso.slice(0, 4))) break;
+          if (until && y > Number(until.slice(0, 4))) break;
+          continue;
+        }
+        dt = new Date(y, start.getMonth(), start.getDate());
+      }
+      const iso = fmtDate(dt);
+      if (until && iso > until) break;
+      if (count !== null && generated >= count) break;
+      generated++;
+      if (iso > toIso) break;
+      if (iso >= fromIso && !exdates.has(iso)) {
+        out.push(iso);
+        if (out.length >= limit) break;
+      }
+    }
+    return out;
+  }
+  function recurInstanceOn(ev, iso) {
+    if (!isRecurring(ev) || iso < ev.date) return null;
+    if (recurDatesInRange(ev, iso, iso, 1).length !== 1) return null;
+    return { ...ev, date: iso, seriesDate: ev.date, isRecurInstance: true };
+  }
+
   function getSeededStateEvents() {
     const list = [];
     for (let i = 0; i < localStorage.length; i++) {
@@ -1515,9 +1797,18 @@
   }
 
   function getEventsForDate(iso) {
+    const custom = [];
+    getCustomEvents().forEach(ev => {
+      if (isRecurring(ev)) {
+        const inst = recurInstanceOn(ev, iso);
+        if (inst) custom.push(inst);
+      } else if (ev.date === iso) {
+        custom.push(ev);
+      }
+    });
     const list = SEED_EVENTS.filter(e => e.date === iso)
       .concat(getSeededStateEvents().filter(e => e.date === iso))
-      .concat(getCustomEvents().filter(e => e.date === iso));
+      .concat(custom);
     const routines = getRoutineEventsForDate(iso);
     if (routines.length) list.unshift(...routines);
     list.sort((a, b) => {
@@ -1573,6 +1864,19 @@
     });
     document.getElementById('heroWeekday').textContent = WEEKDAYS[dt.getDay()];
     document.getElementById('heroMonth').textContent = `${viewYear}年${viewMonth + 1}月`;
+    const heroLunar = document.getElementById('heroLunar');
+    if (heroLunar) {
+      const lu = solarToLunar(iso);
+      const kind = holidayKind(iso);
+      heroLunar.innerHTML = '';
+      if (lu) heroLunar.appendChild(document.createTextNode(lu.full));
+      if (kind) {
+        const tag = document.createElement('span');
+        tag.className = kind;
+        tag.textContent = kind === 'rest' ? ' · 休' : ' · 班';
+        heroLunar.appendChild(tag);
+      }
+    }
     const wkBadge = document.getElementById('heroWkBadge');
     if (wkBadge) {
       wkBadge.style.display = showWeekNum ? 'inline-block' : 'none';
@@ -1649,6 +1953,21 @@
       num.className = 'day-num';
       num.textContent = c.day;
       btn.appendChild(num);
+
+      const lu = solarToLunar(c.iso);
+      if (lu) {
+        const lunarEl = document.createElement('span');
+        lunarEl.className = 'day-lunar';
+        lunarEl.textContent = lu.label;
+        btn.appendChild(lunarEl);
+      }
+      const kind = holidayKind(c.iso);
+      if (kind) {
+        const badge = document.createElement('span');
+        badge.className = 'day-badge ' + kind;
+        badge.textContent = kind === 'rest' ? '休' : '班';
+        btn.appendChild(badge);
+      }
 
       const evs = getEventsForDate(c.iso);
       const dots = document.createElement('span');
@@ -1728,28 +2047,86 @@
       if (ev.custom && ev.key) {
         row.classList.add('editable');
         row.title = '点击编辑日程';
-        row.addEventListener('click', () => openEditModal(ev));
+        if (isRecurring(ev)) {
+          const tag = document.createElement('span');
+          tag.className = 'ev-loc';
+          tag.textContent = '↻ ' + ({ daily: '每天', weekly: '每周', monthly: '每月', yearly: '每年' })[ev.recur.freq] + '重复';
+          main.appendChild(tag);
+        }
+        row.addEventListener('click', () => {
+          if (isRecurring(ev)) {
+            askRecurScope('edit', ev, scope => openEditModal(ev, scope));
+          } else {
+            openEditModal(ev);
+          }
+        });
         const del = document.createElement('button');
         del.className = 'ev-del';
         del.setAttribute('aria-label', '删除日程');
         del.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
         del.addEventListener('click', (e) => {
           e.stopPropagation();
-          playFeedback('delete');
-          const backup = localStorage.getItem(ev.key);
-          localStorage.removeItem(ev.key);
-          renderGrid();
-          renderAgenda();
-          showUndoToast(ev.title, () => {
-            if (backup !== null) localStorage.setItem(ev.key, backup);
-            renderGrid();
-            renderAgenda();
-          });
+          if (isRecurring(ev)) {
+            askRecurScope('delete', ev, scope => deleteEvent(ev, scope));
+          } else {
+            deleteEvent(ev, 'series');
+          }
         });
         row.appendChild(del);
       }
 
       well.appendChild(row);
+    });
+  }
+
+
+  // Ask whether an edit/delete applies to one occurrence or the series.
+  let scopeCallback = null;
+  function askRecurScope(action, ev, cb) {
+    playFeedback('open');
+    scopeCallback = cb;
+    document.getElementById('scopeTitle').textContent =
+      action === 'delete' ? '删除重复日程' : '编辑重复日程';
+    document.getElementById('scopeText').textContent =
+      '「' + ev.title + '」是重复日程。' +
+      (action === 'delete'
+        ? '只删除 ' + ev.date + ' 这一次，还是删除整个系列？'
+        : '只修改 ' + ev.date + ' 这一次，还是修改整个系列？');
+    document.getElementById('scopeBackdrop').classList.add('open');
+  }
+  function closeScopeSheet(scope) {
+    document.getElementById('scopeBackdrop').classList.remove('open');
+    const cb = scopeCallback;
+    scopeCallback = null;
+    if (scope && cb) cb(scope);
+  }
+  document.getElementById('btnScopeSingle').addEventListener('click', () => closeScopeSheet('single'));
+  document.getElementById('btnScopeSeries').addEventListener('click', () => closeScopeSheet('series'));
+  document.getElementById('btnScopeCancel').addEventListener('click', () => closeScopeSheet(null));
+  document.getElementById('scopeBackdrop').addEventListener('click', e => {
+    if (e.target === e.currentTarget) closeScopeSheet(null);
+  });
+
+  function deleteEvent(ev, scope) {
+    playFeedback('delete');
+    const backup = localStorage.getItem(ev.key);
+    if (scope === 'single' && isRecurring(ev)) {
+      // Delete one occurrence: add an exception date to the series.
+      let rec = {};
+      try { rec = JSON.parse(backup) || {}; } catch {}
+      const exdates = Array.isArray(rec.exdates) ? rec.exdates.slice() : [];
+      if (!exdates.includes(ev.date)) exdates.push(ev.date);
+      rec.exdates = exdates.sort();
+      localStorage.setItem(ev.key, JSON.stringify(rec));
+    } else {
+      localStorage.removeItem(ev.key);
+    }
+    renderGrid();
+    renderAgenda();
+    showUndoToast(ev.title, () => {
+      if (backup !== null) localStorage.setItem(ev.key, backup);
+      renderGrid();
+      renderAgenda();
     });
   }
 
@@ -1843,9 +2220,14 @@
   const evTimeInput = document.getElementById('evTimeInput');
   const evEndTimeInput = document.getElementById('evEndTimeInput');
   const evLocInput = document.getElementById('evLocInput');
+  const evRecurInput = document.getElementById('evRecurInput');
+  const evRecurUntilInput = document.getElementById('evRecurUntilInput');
+  const evRecurRow = document.getElementById('evRecurRow');
   const evTimeRow = document.getElementById('evTimeRow');
   const evFormError = document.getElementById('evFormError');
   let editingKey = null; // localStorage key when editing an ev:* event, else null
+  let editingScope = 'series'; // 'single' | 'series' for recurring instances
+  let editingInstanceDate = null;
 
   function setFormError(msg) {
     evFormError.textContent = msg || '';
@@ -1865,6 +2247,8 @@
     }
     playFeedback('open');
     editingKey = null;
+    editingScope = 'series';
+    editingInstanceDate = null;
     document.getElementById('addTitle').textContent = '新建日程';
     document.getElementById('btnAddSave').textContent = '添加';
     document.getElementById('addDateLabel').textContent = selectedDate;
@@ -1874,6 +2258,9 @@
     evAllDay.checked = false;
     evTimeInput.value = '18:00';
     evEndTimeInput.value = '';
+    evRecurInput.value = '';
+    evRecurUntilInput.value = '';
+    evRecurRow.style.display = '';
     setFormError('');
     syncTimeInputsEnabled();
     addBackdrop.classList.add('open');
@@ -1883,11 +2270,14 @@
   // Only ordinary ev:* events are editable. Seed events (cal_seed:*) and
   // daily routines (cal_routine:*) are templates/shared data, so agenda
   // rows for them get no edit (and no delete) affordance.
-  function openEditModal(ev) {
+  function openEditModal(ev, scope) {
     if (!ev || !ev.custom || !ev.key) return;
     playFeedback('open');
     editingKey = ev.key;
-    document.getElementById('addTitle').textContent = '编辑日程';
+    editingScope = scope === 'single' ? 'single' : 'series';
+    editingInstanceDate = ev.date;
+    document.getElementById('addTitle').textContent =
+      editingScope === 'single' ? '编辑这一次' : '编辑日程';
     document.getElementById('btnAddSave').textContent = '保存';
     document.getElementById('addDateLabel').textContent = ev.date;
     evTitleInput.value = ev.title || '';
@@ -1896,6 +2286,18 @@
     evAllDay.checked = !!ev.allDay || ev.time === '全天';
     evTimeInput.value = isValidClock(ev.time) ? ev.time : '18:00';
     evEndTimeInput.value = isValidClock(ev.endTime) ? ev.endTime : '';
+    if (editingScope === 'single') {
+      // One occurrence becomes an independent event; recurrence controls
+      // do not apply.
+      evRecurRow.style.display = 'none';
+      evRecurInput.value = '';
+      evRecurUntilInput.value = '';
+    } else {
+      evRecurRow.style.display = '';
+      evRecurInput.value = isRecurring(ev) ? ev.recur.freq : '';
+      evRecurUntilInput.value = (isRecurring(ev) && ev.recur.until) || '';
+      if (isRecurring(ev)) evDateInput.value = ev.seriesDate || ev.date;
+    }
     setFormError('');
     syncTimeInputsEnabled();
     addBackdrop.classList.add('open');
@@ -2021,8 +2423,50 @@
       evEndTimeInput.focus();
       return;
     }
+    const recurFreq = RECUR_FREQS.includes(evRecurInput.value) ? evRecurInput.value : '';
+    const recurUntil = /^\d{4}-\d{2}-\d{2}$/.test(evRecurUntilInput.value)
+      ? evRecurUntilInput.value : '';
+    if (recurFreq && recurUntil && recurUntil < date) {
+      setFormError('重复截止日期不能早于日程日期');
+      evRecurUntilInput.focus();
+      return;
+    }
     setFormError('');
-    if (editingKey) {
+    const buildRecur = (prevRecur) => {
+      if (!recurFreq) return null;
+      const recur = { freq: recurFreq };
+      // Preserve interval/count imported from .ics when freq is unchanged.
+      if (prevRecur && prevRecur.freq === recurFreq) {
+        if (prevRecur.interval) recur.interval = prevRecur.interval;
+        if (prevRecur.count && !recurUntil) recur.count = prevRecur.count;
+      }
+      if (recurUntil) recur.until = recurUntil;
+      return recur;
+    };
+    if (editingKey && editingScope === 'single') {
+      // Edit one occurrence: exception-date the series and store an
+      // independent ordinary event for this occurrence.
+      let prev = {};
+      try { prev = JSON.parse(localStorage.getItem(editingKey)) || {}; } catch {}
+      const exdates = Array.isArray(prev.exdates) ? prev.exdates.slice() : [];
+      if (editingInstanceDate && !exdates.includes(editingInstanceDate)) {
+        exdates.push(editingInstanceDate);
+      }
+      prev.exdates = exdates.sort();
+      localStorage.setItem(editingKey, JSON.stringify(prev));
+      const id = 'ev:' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+      const item = {
+        date,
+        time: allDay ? '全天' : startTime,
+        allDay,
+        title,
+        loc: evLocInput.value.trim(),
+        cat: prev.cat || 'cal',
+      };
+      if (endTime) item.endTime = endTime;
+      localStorage.setItem(id, JSON.stringify(item));
+      editingKey = null;
+    } else if (editingKey) {
       // Update in place under the same key: no duplicate is created and
       // fields we do not edit (uid / cat / sysId) are preserved.
       let prev = {};
@@ -2036,6 +2480,14 @@
         loc: evLocInput.value.trim(),
       };
       if (endTime) next.endTime = endTime; else delete next.endTime;
+      const recur = buildRecur(prev.recur);
+      if (recur) {
+        next.recur = recur;
+        if (!Array.isArray(next.exdates)) delete next.exdates;
+      } else {
+        delete next.recur;
+        delete next.exdates;
+      }
       localStorage.setItem(editingKey, JSON.stringify(next));
       editingKey = null;
     } else {
@@ -2049,8 +2501,12 @@
         cat: 'cal',
       };
       if (endTime) item.endTime = endTime;
+      const recur = buildRecur(null);
+      if (recur) item.recur = recur;
       localStorage.setItem(id, JSON.stringify(item));
     }
+    editingScope = 'series';
+    editingInstanceDate = null;
     playFeedback('save');
     addBackdrop.classList.remove('open');
     if (date !== selectedDate) selectDate(date);
@@ -2067,9 +2523,25 @@
   function searchEvents(query) {
     const q = String(query || '').trim().toLowerCase();
     if (!q) return [];
-    return getCustomEvents().concat(getSeededStateEvents())
-      .filter(ev => (ev.title || '').toLowerCase().includes(q) ||
-                    (ev.loc || '').toLowerCase().includes(q))
+    const match = ev => (ev.title || '').toLowerCase().includes(q) ||
+                        (ev.loc || '').toLowerCase().includes(q);
+    const hits = [];
+    getCustomEvents().concat(getSeededStateEvents()).filter(match).forEach(ev => {
+      if (isRecurring(ev)) {
+        // Expand a bounded window: past year through next two years,
+        // keeping the nearest occurrences so one series cannot flood
+        // the result list.
+        const dates = recurDatesInRange(ev, addDays(TODAY, -365), addDays(TODAY, 730), 400);
+        const past = dates.filter(d => d < TODAY).slice(-5);
+        const future = dates.filter(d => d >= TODAY).slice(0, 15);
+        past.concat(future).forEach(d => {
+          hits.push({ ...ev, date: d, seriesDate: ev.date, isRecurInstance: true });
+        });
+      } else {
+        hits.push(ev);
+      }
+    });
+    return hits
       .sort((a, b) => String(a.date).localeCompare(String(b.date)) ||
                       String(a.time || '').localeCompare(String(b.time || '')))
       .slice(0, 50);
@@ -2303,7 +2775,13 @@
       if (colon < 0) continue;
       const prop = icsParseProps(line.slice(0, colon));
       const value = line.slice(colon + 1);
-      if (prop.name && !(prop.name in cur)) cur[prop.name] = { value, params: prop.params };
+      if (prop.name === 'EXDATE') {
+        // EXDATE may repeat and may hold a comma-separated list.
+        if (!cur.EXDATE_LIST) cur.EXDATE_LIST = [];
+        cur.EXDATE_LIST.push({ value, params: prop.params });
+      } else if (prop.name && !(prop.name in cur)) {
+        cur[prop.name] = { value, params: prop.params };
+      }
     }
     return events;
   }
@@ -2356,11 +2834,33 @@
       return item;
     };
 
-    if (!ev.RRULE) return [make(start)];
+    // EXDATE exception dates (local calendar dates of each value).
+    const exdates = [];
+    (ev.EXDATE_LIST || []).forEach(prop => {
+      String(prop.value).split(',').forEach(raw => {
+        const pp = icsParseDateValue(raw.trim());
+        if (!pp) return;
+        if (!pp.hasTime) { exdates.push(pp.y + '-' + icsPad2(pp.mo) + '-' + icsPad2(pp.d)); return; }
+        const dt = propToDate({ value: raw.trim(), params: prop.params });
+        if (dt && !isNaN(dt.getTime())) exdates.push(icsFmtDate(dt));
+      });
+    });
+    const exdateSet = new Set(exdates);
+
+    if (!ev.RRULE) {
+      const single = make(start);
+      return exdateSet.has(single.date) ? [] : [single];
+    }
 
     const rule = icsParseRRule(ev.RRULE.value);
     const freq = (rule.FREQ || '').toUpperCase();
-    if (freq !== 'DAILY' && freq !== 'WEEKLY' && freq !== 'MONTHLY') return [make(start)];
+    if (freq !== 'DAILY' && freq !== 'WEEKLY' && freq !== 'MONTHLY' && freq !== 'YEARLY') {
+      // Unsupported frequency: import the first occurrence only and flag
+      // it so the caller can tell the user (never silently wrong).
+      const first = make(start);
+      first.degraded = true;
+      return exdateSet.has(first.date) ? [] : [first];
+    }
 
     const interval = Math.max(1, parseInt(rule.INTERVAL || '1', 10) || 1);
     const count = rule.COUNT ? Math.max(1, parseInt(rule.COUNT, 10) || 1) : null;
@@ -2373,6 +2873,44 @@
         else if (startProp.params.TZID) until = icsZonedWallToDate(up, startProp.params.TZID);
         else until = new Date(up.y, up.mo - 1, up.d, up.h, up.mi, up.s);
       }
+    }
+
+    // Simple rules become a stored recurring series (one record, expanded
+    // on render). Complex BYxxx rules fall through to finite expansion
+    // below, or first-occurrence-only when expansion would be wrong.
+    const byKeys = Object.keys(rule).filter(k => k.startsWith('BY'));
+    const byDayRaw = rule.BYDAY ? rule.BYDAY.split(',').map(x => x.trim().toUpperCase()) : null;
+    const byMonthDayRaw = rule.BYMONTHDAY
+      ? rule.BYMONTHDAY.split(',').map(x => parseInt(x.trim(), 10)) : null;
+    const ordinalByDay = byDayRaw && byDayRaw.some(x => /^-?\d/.test(x));
+    const simpleBy = byKeys.every(k => {
+      if (k === 'BYDAY') {
+        return freq === 'WEEKLY' && byDayRaw.length === 1 && !ordinalByDay &&
+          ICS_DAY_MAP[byDayRaw[0].slice(-2)] === start.getDay();
+      }
+      if (k === 'BYMONTHDAY') {
+        return (freq === 'MONTHLY' || freq === 'YEARLY') &&
+          byMonthDayRaw.length === 1 && byMonthDayRaw[0] === start.getDate();
+      }
+      return false;
+    });
+    if (simpleBy && !ev['RECURRENCE-ID']) {
+      const item = make(start);
+      const recur = { freq: freq.toLowerCase() };
+      if (interval > 1) recur.interval = interval;
+      if (count !== null) recur.count = count;
+      if (until) recur.until = icsFmtDate(until);
+      item.recur = recur;
+      if (exdates.length) item.exdates = [...new Set(exdates)].sort();
+      return [item];
+    }
+    const expandable = !ordinalByDay &&
+      byKeys.every(k => k === 'BYDAY' || k === 'BYMONTHDAY') &&
+      !(byMonthDayRaw && byMonthDayRaw.some(n => !(n >= 1 && n <= 31)));
+    if (!expandable) {
+      const first = make(start);
+      first.degraded = true;
+      return exdateSet.has(first.date) ? [] : [first];
     }
 
     const now = opts.now;
@@ -2389,7 +2927,11 @@
 
     const push = (dt) => {
       generated++;
-      if (dt >= windowStart) out.push(make(dt));
+      if (dt >= windowStart && !exdateSet.has(icsFmtDate(dt))) {
+        const item = make(dt);
+        item.degraded = true; // finite expansion of a complex rule
+        out.push(item);
+      }
       return out.length < opts.maxPerEvent;
     };
 
@@ -2424,6 +2966,20 @@
           if (!push(dt)) return out;
           if (iter >= MAX_ITER) break;
         }
+      }
+    } else if (freq === 'YEARLY') {
+      for (let y = 0; iter < MAX_ITER && !countReached(); y++) {
+        const yr = start.getFullYear() + y * interval;
+        if (start.getMonth() === 1 && start.getDate() === 29 &&
+            new Date(yr, 2, 0).getDate() < 29) {
+          if (new Date(yr, 11, 31) > horizonEnd) break;
+          continue;
+        }
+        const dt = new Date(yr, start.getMonth(), start.getDate(),
+          start.getHours(), start.getMinutes(), start.getSeconds());
+        if (dt > horizonEnd) break;
+        iter++;
+        if (!push(dt)) break;
       }
     } else {
       const monthDays = (rule.BYMONTHDAY
@@ -2460,10 +3016,15 @@
     };
     const out = [];
     const events = icsSplitEvents(text);
+    let degradedEvents = 0;
+    let seriesEvents = 0;
     for (let i = 0; i < events.length && out.length < opts.maxTotal; i++) {
       const inst = icsExpandEvent(events[i], opts);
+      if (inst.some(it => it.degraded)) degradedEvents++;
+      if (inst.some(it => it.recur)) seriesEvents++;
       for (let j = 0; j < inst.length && out.length < opts.maxTotal; j++) out.push(inst[j]);
     }
+    out.stats = { degradedEvents, seriesEvents, totalEvents: events.length };
     return out;
   }
 
@@ -2508,7 +3069,7 @@
       const allDay = !!ev.allDay || ev.time === '全天';
       const ymd = dm[1] + dm[2] + dm[3];
       const uidVal = ev.uid
-        ? String(ev.uid) + '#' + ev.date
+        ? (ev.recur ? String(ev.uid) : String(ev.uid) + '#' + ev.date)
         : ('kairos-' + idx + '-' + icsHash(ev.date + '|' + (ev.time || '') + '|' + ev.title) + '@kairos.local');
       lines.push('BEGIN:VEVENT');
       lines.push('UID:' + icsEscape(uidVal));
@@ -2527,7 +3088,29 @@
           lines.push('DTEND:' + ymd + 'T' + icsPad2(Number(em[1])) + em[2] + '00');
         }
       }
-      if (ev.rrule) lines.push('RRULE:' + ev.rrule);
+      if (ev.recur && RECUR_FREQS.includes(ev.recur.freq)) {
+        let rrule = 'FREQ=' + ev.recur.freq.toUpperCase();
+        if (ev.recur.interval && ev.recur.interval > 1) rrule += ';INTERVAL=' + ev.recur.interval;
+        if (ev.recur.count) rrule += ';COUNT=' + ev.recur.count;
+        if (ev.recur.until) {
+          const u = String(ev.recur.until).replace(/-/g, '');
+          rrule += ';UNTIL=' + (allDay ? u : u + 'T235959');
+        }
+        lines.push('RRULE:' + rrule);
+        if (Array.isArray(ev.exdates) && ev.exdates.length) {
+          const tm2 = /^(\d{1,2}):(\d{2})/.exec(String(ev.time || '18:00'));
+          const hh2 = tm2 ? icsPad2(Number(tm2[1])) : '18';
+          const mm2 = tm2 ? tm2[2] : '00';
+          ev.exdates.forEach(d => {
+            const ymd2 = String(d).replace(/-/g, '');
+            lines.push(allDay
+              ? 'EXDATE;VALUE=DATE:' + ymd2
+              : 'EXDATE:' + ymd2 + 'T' + hh2 + mm2 + '00');
+          });
+        }
+      } else if (ev.rrule) {
+        lines.push('RRULE:' + ev.rrule);
+      }
       lines.push('SUMMARY:' + icsEscape(ev.title));
       if (ev.loc) lines.push('LOCATION:' + icsEscape(ev.loc));
       lines.push('END:VEVENT');
@@ -2572,17 +3155,21 @@
 
   function collectExistingDedup() {
     const uids = new Set();
+    const seriesUids = new Set();
     const triples = new Set();
     getCustomEvents().forEach(ev => {
-      if (ev.uid) uids.add(String(ev.uid) + '|' + ev.date);
+      if (ev.uid) {
+        uids.add(String(ev.uid) + '|' + ev.date);
+        if (isRecurring(ev)) seriesUids.add(String(ev.uid));
+      }
       triples.add(eventDedupKey(ev));
     });
     getSeededStateEvents().forEach(ev => triples.add(eventDedupKey(ev)));
-    return { uids, triples };
+    return { uids, seriesUids, triples };
   }
 
   function importIcsInstances(instances) {
-    const { uids, triples } = collectExistingDedup();
+    const { uids, seriesUids, triples } = collectExistingDedup();
     let added = 0;
     let dup = 0;
     instances.forEach((it, idx) => {
@@ -2590,7 +3177,9 @@
       const uid = it.uid ? String(it.uid) : '';
       const uidKey = uid ? uid + '|' + it.date : '';
       const triple = eventDedupKey(it);
-      if ((uidKey && uids.has(uidKey)) || triples.has(triple)) { dup++; return; }
+      if (it.recur && uid && seriesUids.has(uid)) { dup++; return; }
+      if ((uidKey && uids.has(uidKey)) || (!it.recur && triples.has(triple)) ||
+          (it.recur && !uid && triples.has(triple))) { dup++; return; }
       const hash = icsHash(uidKey || triple);
       const baseKey = 'ev:ics-' + hash + '-' + idx;
       let key = baseKey;
@@ -2605,9 +3194,14 @@
         cat: 'ics',
       };
       if (it.endTime && isValidClock(it.endTime)) saved.endTime = it.endTime;
+      if (it.recur && RECUR_FREQS.includes(it.recur.freq)) {
+        saved.recur = it.recur;
+        if (Array.isArray(it.exdates) && it.exdates.length) saved.exdates = it.exdates;
+      }
       if (uid) saved.uid = uid;
       localStorage.setItem(key, JSON.stringify(saved));
       if (uidKey) uids.add(uidKey);
+      if (it.recur && uid) seriesUids.add(uid);
       triples.add(triple);
       added++;
     });
@@ -2671,7 +3265,11 @@
           renderGrid();
           renderAgenda();
           const skip = res.dup > 0 ? '（跳过 ' + res.dup + ' 条重复）' : '';
-          setIcsStatus('已导入 ' + res.added + ' 条日程' + skip);
+          const degraded = (instances.stats && instances.stats.degradedEvents > 0)
+            ? '；其中 ' + instances.stats.degradedEvents +
+              ' 个复杂重复规则已降级导入（有限展开或仅首个），请核对'
+            : '';
+          setIcsStatus('已导入 ' + res.added + ' 条日程' + skip + degraded);
         } catch (e) {
           setIcsStatus('导入失败：文件格式无法解析', true);
         }
