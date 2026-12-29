@@ -51,8 +51,14 @@ jobs:
           yes | "$SDKM" --licenses > /dev/null 2>&1 || true
           "$SDKM" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
+      - name: Read app version
+        id: version
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
       - name: Install Capacitor dependencies
-        run: npm install --no-audit --no-fund
+        run: |
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund;
+          else npm install --no-audit --no-fund; fi
 
       - name: Create Android project
         run: npx cap add android
@@ -65,16 +71,68 @@ jobs:
       - name: Sync web assets into the Android project
         run: npx cap sync android
 
-      - name: Build debug APK
+      - name: Apply version and (optional) release signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          APP_VERSION: ${{ steps.version.outputs.version }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          python3 - <<'EOF'
+          import os, pathlib, re
+          gradle = pathlib.Path('android/app/build.gradle')
+          text = gradle.read_text()
+          # versionName from package.json; versionCode grows with every CI run
+          text = re.sub(r'versionCode \d+', 'versionCode ' + str(1000 + int(os.environ['VERSION_CODE'])), text, count=1)
+          text = re.sub(r'versionName "[^"]*"', 'versionName "' + os.environ['APP_VERSION'] + '"', text, count=1)
+          if os.environ.get('KEYSTORE_B64'):
+              # Fixed release signing: same key every build, so users can
+              # install updates over the old app without losing local data.
+              signing = '''
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv('ANDROID_KEYSTORE_PATH'))
+                      storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                      keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                      keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+                  }
+              }
+          '''
+              text = text.replace('buildTypes {', signing + '    buildTypes {', 1)
+              text = re.sub(r'(buildTypes \{\s*release \{)', r'\1\n            signingConfig signingConfigs.release', text, count=1)
+              gradle.write_text(text)
+              print('release signing configured')
+          else:
+              gradle.write_text(text)
+              print('::warning::ANDROID_KEYSTORE_BASE64 secret not set; building debug-signed APK. '
+                    'Debug signatures differ per CI run, so this APK cannot upgrade an installed copy. '
+                    'See README "固定签名" section.')
+          EOF
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/kairos.keystore"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/kairos.keystore" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "BUILD_TASK=assembleRelease" >> "$GITHUB_ENV"
+            echo "APK_PATH=android/app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_ENV"
+          else
+            echo "BUILD_TASK=assembleDebug" >> "$GITHUB_ENV"
+            echo "APK_PATH=android/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build APK
         run: |
           cd android
           chmod +x ./gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew "$BUILD_TASK" --no-daemon
 
       - name: Collect APK
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist/tactile-calendar.apk
+          cp "$APK_PATH" dist/tactile-calendar.apk
           ls -lh dist/tactile-calendar.apk
 
       - name: Upload APK artifact
@@ -84,19 +142,19 @@ jobs:
           path: dist/tactile-calendar.apk
           if-no-files-found: error
 
-      - name: Publish GitHub Release v1.0.0
+      - name: Publish GitHub Release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: 拟态日历 v1.0.0
+          tag_name: v${{ steps.version.outputs.version }}
+          name: Kairos v${{ steps.version.outputs.version }}
           fail_on_unmatched_files: true
           files: dist/tactile-calendar.apk
           body: |
-            ## 拟态日历 v1.0.0
+            ## Kairos v${{ steps.version.outputs.version }}
 
             拟态陶瓷风周 / 月日历，浅色陶瓷 + 深色暗瓷双主题，带音效、静音震动与 ISO 周数。
 
             ### 下载与安装
-            - **Android APK**：`tactile-calendar.apk`（debug 签名，安装时请允许「安装未知应用」）
+            - **Android APK**：`tactile-calendar.apk`（安装时请允许「安装未知应用」）
             - **在线版（PWA）**：https://uohzzz.github.io/tactile-calendar/
