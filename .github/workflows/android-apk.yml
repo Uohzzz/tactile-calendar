@@ -38,13 +38,18 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept licenses and install Android SDK packages
+      - name: Install Android SDK packages (use runner's preinstalled SDK)
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKM="$(command -v sdkmanager || true)"
+          if [ -z "$SDKM" ]; then
+            SDKM="$(ls -1 "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -1)"
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "Using sdkmanager: $SDKM"
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Install Capacitor dependencies
         run: npm install --no-audit --no-fund
@@ -53,7 +58,9 @@ jobs:
         run: npx cap add android
 
       - name: Apply ceramic launcher icons and splash
-        run: python3 -m pip install --quiet pillow && python3 scripts/apply_android_icons.py android
+        run: |
+          python3 -m pip install --quiet pillow || python3 -m pip install --quiet --break-system-packages pillow
+          python3 scripts/apply_android_icons.py android
 
       - name: Sync web assets into the Android project
         run: npx cap sync android
@@ -88,7 +95,7 @@ jobs:
           body: |
             ## 拟态日历 v1.0.0
 
-            拟态陶瓷风周 / 月日历，浅色陶瓷 + 深色暗瓷双主题。
+            拟态陶瓷风周 / 月日历，浅色陶瓷 + 深色暗瓷双主题，带音效、静音震动与 ISO 周数。
 
             ### 下载与安装
             - **Android APK**：`tactile-calendar.apk`（debug 签名，安装时请允许「安装未知应用」）
