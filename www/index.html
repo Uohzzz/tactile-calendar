@@ -396,6 +396,7 @@
     background: var(--well);
     border-radius: 26px;
     padding: 14px 10px 14px;
+    touch-action: none;
     box-shadow:
       inset 5px 5px 12px var(--inset-dark),
       inset -5px -5px 12px var(--inset-light);
@@ -531,11 +532,15 @@
     gap: 4px;
     cursor: pointer;
     border-radius: 14px;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
     transition: color 0.24s var(--ease-out), opacity 0.28s var(--ease-out), transform 0.14s var(--ease-out);
   }
 
-  .day-cell:active {
-    transform: scale(0.92);
+  .day-cell:active,
+  .day-cell.pressing {
+    transform: scale(0.9);
   }
 
   .day-cell.other-month {
@@ -1573,7 +1578,7 @@
     updateHero(selectedDate);
   }
 
-  function shiftView(dir) {
+  function shiftView(dir, axis) {
     playFeedback('step');
     if (mode === 'week') {
       selectDate(addDays(selectedDate, dir * 7));
@@ -1588,6 +1593,18 @@
       renderGrid();
       updateHero(selectedDate);
       renderAgenda();
+      // Subtle directional glide feedback when switching months
+      if (gridTrack && gridTrack.animate) {
+        const dx = axis === 'y' ? 0 : (dir > 0 ? 22 : -22);
+        const dy = axis === 'y' ? (dir > 0 ? 20 : -20) : 0;
+        gridTrack.animate(
+          [
+            { opacity: 0.65, transform: `translate3d(${dx}px, ${dy}px, 0)` },
+            { opacity: 1, transform: 'translate3d(0, 0, 0)' }
+          ],
+          { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+        );
+      }
     }
   }
 
@@ -1609,17 +1626,7 @@
   document.getElementById('btnNext').addEventListener('click', () => shiftView(1));
   document.getElementById('btnTodayQuick').addEventListener('click', goToday);
 
-  // Touch swipe on calendar well
-  let touchX = null;
-  well.addEventListener('touchstart', e => { touchX = e.changedTouches[0].clientX; }, { passive: true });
-  well.addEventListener('touchend', e => {
-    if (touchX === null) return;
-    const dx = e.changedTouches[0].clientX - touchX;
-    touchX = null;
-    if (Math.abs(dx) > 48) shiftView(dx < 0 ? 1 : -1);
-  }, { passive: true });
-
-  // Add event modal
+  // Add event modal helper (reused by + button and long-press on any date)
   const addBackdrop = document.getElementById('addBackdrop');
   const evTitleInput = document.getElementById('evTitleInput');
   const evAllDay = document.getElementById('evAllDay');
@@ -1627,16 +1634,110 @@
   const evLocInput = document.getElementById('evLocInput');
   const evTimeRow = document.getElementById('evTimeRow');
 
-  document.getElementById('btnAdd').addEventListener('click', () => {
+  function openAddModal(iso) {
+    if (iso && iso !== selectedDate) {
+      selectDate(iso);
+    }
     playFeedback('open');
     document.getElementById('addDateLabel').textContent = selectedDate;
     evTitleInput.value = '';
     evLocInput.value = '';
     evAllDay.checked = false;
     evTimeInput.disabled = false;
+    evTimeInput.style.opacity = '1';
     addBackdrop.classList.add('open');
     setTimeout(() => evTitleInput.focus(), 180);
+  }
+
+  document.getElementById('btnAdd').addEventListener('click', () => openAddModal(selectedDate));
+
+  // Touch swipe on calendar well (left/right in both modes, up/down in month view)
+  // + Long-press (450ms) on any day cell to open "Add event" modal for that date
+  let touchStartX = null;
+  let touchStartY = null;
+  let longPressTimer = null;
+  let longPressCell = null;
+  let longPressFired = false;
+
+  function clearLongPress() {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+    if (longPressCell) {
+      longPressCell.classList.remove('pressing');
+      longPressCell = null;
+    }
+  }
+
+  well.addEventListener('contextmenu', e => {
+    if (e.target.closest('.day-cell')) e.preventDefault();
   });
+
+  gridTrack.addEventListener('click', e => {
+    if (longPressFired) {
+      e.preventDefault();
+      e.stopPropagation();
+      longPressFired = false;
+    }
+  }, true);
+
+  well.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) { clearLongPress(); return; }
+    const t = e.changedTouches[0];
+    touchStartX = t.clientX;
+    touchStartY = t.clientY;
+    longPressFired = false;
+    clearLongPress();
+    const cell = e.target.closest('.day-cell');
+    if (cell && cell.dataset.iso) {
+      longPressCell = cell;
+      cell.classList.add('pressing');
+      const iso = cell.dataset.iso;
+      longPressTimer = setTimeout(() => {
+        longPressTimer = null;
+        longPressFired = true;
+        if (longPressCell) longPressCell.classList.remove('pressing');
+        touchStartX = null;
+        touchStartY = null;
+        openAddModal(iso);
+      }, 450);
+    }
+  }, { passive: true });
+
+  well.addEventListener('touchmove', e => {
+    if (touchStartX === null || touchStartY === null) return;
+    const t = e.changedTouches[0];
+    if (Math.abs(t.clientX - touchStartX) > 10 || Math.abs(t.clientY - touchStartY) > 10) {
+      clearLongPress();
+    }
+  }, { passive: true });
+
+  well.addEventListener('touchcancel', () => {
+    clearLongPress();
+    touchStartX = null;
+    touchStartY = null;
+  }, { passive: true });
+
+  well.addEventListener('touchend', e => {
+    clearLongPress();
+    if (longPressFired) {
+      touchStartX = null;
+      touchStartY = null;
+      return;
+    }
+    if (touchStartX === null || touchStartY === null) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touchStartX;
+    const dy = t.clientY - touchStartY;
+    touchStartX = null;
+    touchStartY = null;
+    if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(dy)) {
+      shiftView(dx < 0 ? 1 : -1, 'x');
+    } else if (mode === 'month' && Math.abs(dy) > 48 && Math.abs(dy) > Math.abs(dx)) {
+      shiftView(dy < 0 ? 1 : -1, 'y');
+    }
+  }, { passive: true });
   evAllDay.addEventListener('change', () => {
     evTimeInput.disabled = evAllDay.checked;
     evTimeInput.style.opacity = evAllDay.checked ? '0.45' : '1';
