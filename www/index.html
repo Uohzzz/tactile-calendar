@@ -1045,6 +1045,50 @@
     }
   }
 
+  .top-actions { display: flex; gap: 10px; flex-shrink: 0; }
+  @media (max-width: 400px) {
+    .seg-wrap { width: 148px; }
+    .top-actions { gap: 8px; }
+    .top-actions .icon-btn { width: 40px; height: 40px; }
+  }
+  .ev-item.editable { cursor: pointer; }
+  .ev-time { white-space: nowrap; }
+  .form-error {
+    display: none; font-size: 12.5px; font-weight: 600; color: var(--accent);
+    margin: 2px 2px 0;
+  }
+  .form-error.show { display: block; }
+  .search-results {
+    display: flex; flex-direction: column; gap: 8px;
+    max-height: 52dvh; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: 2px;
+  }
+  .search-empty {
+    font-size: 13.5px; color: var(--ink-muted); font-weight: 500;
+    text-align: center; padding: 18px 8px;
+  }
+  .search-item {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    min-width: 0; text-align: left; border: none; cursor: pointer;
+    font-family: inherit; padding: 10px 12px; border-radius: 16px;
+    background: var(--well); color: var(--ink);
+    box-shadow: inset 2px 2px 5px var(--inset-dark), inset -2px -2px 5px var(--inset-light);
+  }
+  .search-item:active { transform: scale(0.985); }
+  .search-when {
+    flex-shrink: 0; font-size: 11.5px; font-weight: 700; color: var(--ink-muted);
+    font-variant-numeric: tabular-nums; line-height: 1.45; white-space: pre-line;
+  }
+  .search-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .search-title {
+    font-size: 14px; font-weight: 600; color: var(--ink);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .search-loc {
+    font-size: 11.5px; color: var(--ink-muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
   .undo-toast {
     position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px));
     transform: translate(-50%, 16px); z-index: 60;
@@ -1071,6 +1115,13 @@
           <button class="seg-btn active" id="btnWeek" role="tab" aria-selected="true">周</button>
           <button class="seg-btn" id="btnMonth" role="tab" aria-selected="false">月</button>
         </div>
+        <div class="top-actions">
+        <button class="icon-btn" id="btnSearch" aria-label="搜索日程">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="11" cy="11" r="7"/>
+            <line x1="16.5" y1="16.5" x2="21" y2="21"/>
+          </svg>
+        </button>
         <button class="icon-btn" id="btnSettings" aria-label="显示设置">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <line x1="4" y1="7" x2="20" y2="7"/>
@@ -1081,6 +1132,7 @@
             <circle cx="10" cy="17" r="2" fill="var(--surface-raised)"/>
           </svg>
         </button>
+        </div>
       </div>
 
       <div class="hero">
@@ -1150,6 +1202,10 @@
         <label for="evTitleInput">标题</label>
         <input id="evTitleInput" type="text" placeholder="比如：和朋友晚饭" maxlength="60">
       </div>
+      <div class="field">
+        <label for="evDateInput">日期</label>
+        <input id="evDateInput" type="date">
+      </div>
       <label class="all-day-row">
         <input id="evAllDay" type="checkbox">
         <span>全天日程</span>
@@ -1160,13 +1216,35 @@
           <input id="evTimeInput" type="time" value="18:00">
         </div>
         <div class="field">
-          <label for="evLocInput">地点（选填）</label>
-          <input id="evLocInput" type="text" placeholder="家里 / 朝阳区" maxlength="40">
+          <label for="evEndTimeInput">结束时间（选填）</label>
+          <input id="evEndTimeInput" type="time">
         </div>
       </div>
+      <div class="field">
+        <label for="evLocInput">地点（选填）</label>
+        <input id="evLocInput" type="text" placeholder="家里 / 朝阳区" maxlength="40">
+      </div>
+      <div class="form-error" id="evFormError" role="alert"></div>
       <div class="sheet-actions">
         <button class="btn btn-ghost" id="btnAddCancel">取消</button>
         <button class="btn btn-primary" id="btnAddSave">添加</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Search Sheet -->
+  <div class="backdrop" id="searchBackdrop" role="dialog" aria-modal="true" aria-labelledby="searchTitle">
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="sheet-title" id="searchTitle">搜索日程</div>
+      </div>
+      <div class="field">
+        <label for="searchInput">标题或地点</label>
+        <input id="searchInput" type="search" placeholder="比如：晚饭 / 朝阳区" maxlength="60" autocomplete="off">
+      </div>
+      <div class="search-results" id="searchResults"></div>
+      <div class="sheet-actions">
+        <button class="btn btn-primary" id="btnSearchClose">关闭</button>
       </div>
     </div>
   </div>
@@ -1450,6 +1528,17 @@
     return list;
   }
 
+  function isValidClock(v) {
+    return typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+  }
+  function fmtEvTime(ev) {
+    if (!ev || ev.allDay || ev.time === '全天' || !ev.time) return '全天';
+    if (isValidClock(ev.endTime) && ev.endTime >= ev.time) {
+      return ev.time + '–' + ev.endTime;
+    }
+    return ev.time;
+  }
+
   // Rolling digit hero number (NumberFlow-inspired)
   const heroNumEl = document.getElementById('heroNum');
   let currentDigits = [];
@@ -1619,7 +1708,7 @@
 
       const tm = document.createElement('div');
       tm.className = 'ev-time';
-      tm.textContent = ev.time || '全天';
+      tm.textContent = fmtEvTime(ev);
       row.appendChild(tm);
 
       const main = document.createElement('div');
@@ -1637,11 +1726,15 @@
       row.appendChild(main);
 
       if (ev.custom && ev.key) {
+        row.classList.add('editable');
+        row.title = '点击编辑日程';
+        row.addEventListener('click', () => openEditModal(ev));
         const del = document.createElement('button');
         del.className = 'ev-del';
         del.setAttribute('aria-label', '删除日程');
         del.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
-        del.addEventListener('click', () => {
+        del.addEventListener('click', (e) => {
+          e.stopPropagation();
           playFeedback('delete');
           const backup = localStorage.getItem(ev.key);
           localStorage.removeItem(ev.key);
@@ -1745,22 +1838,66 @@
   // Add event modal helper (reused by + button and long-press on any date)
   const addBackdrop = document.getElementById('addBackdrop');
   const evTitleInput = document.getElementById('evTitleInput');
+  const evDateInput = document.getElementById('evDateInput');
   const evAllDay = document.getElementById('evAllDay');
   const evTimeInput = document.getElementById('evTimeInput');
+  const evEndTimeInput = document.getElementById('evEndTimeInput');
   const evLocInput = document.getElementById('evLocInput');
   const evTimeRow = document.getElementById('evTimeRow');
+  const evFormError = document.getElementById('evFormError');
+  let editingKey = null; // localStorage key when editing an ev:* event, else null
+
+  function setFormError(msg) {
+    evFormError.textContent = msg || '';
+    evFormError.classList.toggle('show', !!msg);
+  }
+  function syncTimeInputsEnabled() {
+    const off = evAllDay.checked;
+    evTimeInput.disabled = off;
+    evEndTimeInput.disabled = off;
+    evTimeInput.style.opacity = off ? '0.45' : '1';
+    evEndTimeInput.style.opacity = off ? '0.45' : '1';
+  }
 
   function openAddModal(iso) {
     if (iso && iso !== selectedDate) {
       selectDate(iso);
     }
     playFeedback('open');
+    editingKey = null;
+    document.getElementById('addTitle').textContent = '新建日程';
+    document.getElementById('btnAddSave').textContent = '添加';
     document.getElementById('addDateLabel').textContent = selectedDate;
     evTitleInput.value = '';
+    evDateInput.value = selectedDate;
     evLocInput.value = '';
     evAllDay.checked = false;
-    evTimeInput.disabled = false;
-    evTimeInput.style.opacity = '1';
+    evTimeInput.value = '18:00';
+    evEndTimeInput.value = '';
+    setFormError('');
+    syncTimeInputsEnabled();
+    addBackdrop.classList.add('open');
+    setTimeout(() => evTitleInput.focus(), 180);
+  }
+
+  // Only ordinary ev:* events are editable. Seed events (cal_seed:*) and
+  // daily routines (cal_routine:*) are templates/shared data, so agenda
+  // rows for them get no edit (and no delete) affordance.
+  function openEditModal(ev) {
+    if (!ev || !ev.custom || !ev.key) return;
+    playFeedback('open');
+    editingKey = ev.key;
+    document.getElementById('addTitle').textContent = '编辑日程';
+    document.getElementById('btnAddSave').textContent = '保存';
+    document.getElementById('addDateLabel').textContent = ev.date;
+    evTitleInput.value = ev.title || '';
+    evDateInput.value = ev.date || selectedDate;
+    evLocInput.value = ev.loc || '';
+    evAllDay.checked = !!ev.allDay || ev.time === '全天';
+    evTimeInput.value = isValidClock(ev.time) ? ev.time : '18:00';
+    evEndTimeInput.value = isValidClock(ev.endTime) ? ev.endTime : '';
+    setFormError('');
+    syncTimeInputsEnabled();
     addBackdrop.classList.add('open');
     setTimeout(() => evTitleInput.focus(), 180);
   }
@@ -1869,30 +2006,134 @@
     wheelLockUntil = now + 380;
     shiftView(delta > 0 ? 1 : -1, useX ? 'x' : 'y');
   }, { passive: false });
-  evAllDay.addEventListener('change', () => {
-    evTimeInput.disabled = evAllDay.checked;
-    evTimeInput.style.opacity = evAllDay.checked ? '0.45' : '1';
-  });
+  evAllDay.addEventListener('change', syncTimeInputsEnabled);
   document.getElementById('btnAddCancel').addEventListener('click', () => addBackdrop.classList.remove('open'));
   addBackdrop.addEventListener('click', e => { if (e.target === addBackdrop) addBackdrop.classList.remove('open'); });
   document.getElementById('btnAddSave').addEventListener('click', () => {
     const title = evTitleInput.value.trim();
     if (!title) { evTitleInput.focus(); return; }
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(evDateInput.value) ? evDateInput.value : selectedDate;
     const allDay = evAllDay.checked;
-    const id = 'ev:' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
-    localStorage.setItem(id, JSON.stringify({
-      date: selectedDate,
-      time: allDay ? '全天' : (evTimeInput.value || '18:00'),
-      allDay,
-      title,
-      loc: evLocInput.value.trim(),
-      cat: 'cal',
-    }));
+    const startTime = isValidClock(evTimeInput.value) ? evTimeInput.value : '18:00';
+    const endTime = (!allDay && isValidClock(evEndTimeInput.value)) ? evEndTimeInput.value : '';
+    if (endTime && endTime < startTime) {
+      setFormError('结束时间不能早于开始时间（暂不支持跨天日程）');
+      evEndTimeInput.focus();
+      return;
+    }
+    setFormError('');
+    if (editingKey) {
+      // Update in place under the same key: no duplicate is created and
+      // fields we do not edit (uid / cat / sysId) are preserved.
+      let prev = {};
+      try { prev = JSON.parse(localStorage.getItem(editingKey)) || {}; } catch {}
+      const next = {
+        ...prev,
+        date,
+        time: allDay ? '全天' : startTime,
+        allDay,
+        title,
+        loc: evLocInput.value.trim(),
+      };
+      if (endTime) next.endTime = endTime; else delete next.endTime;
+      localStorage.setItem(editingKey, JSON.stringify(next));
+      editingKey = null;
+    } else {
+      const id = 'ev:' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+      const item = {
+        date,
+        time: allDay ? '全天' : startTime,
+        allDay,
+        title,
+        loc: evLocInput.value.trim(),
+        cat: 'cal',
+      };
+      if (endTime) item.endTime = endTime;
+      localStorage.setItem(id, JSON.stringify(item));
+    }
     playFeedback('save');
     addBackdrop.classList.remove('open');
+    if (date !== selectedDate) selectDate(date);
     renderGrid();
     renderAgenda();
   });
+
+  // Search across all dated events (custom ev:* + seed cal_seed:*).
+  // Daily routines are undated templates, so they are not search results.
+  const searchBackdrop = document.getElementById('searchBackdrop');
+  const searchInput = document.getElementById('searchInput');
+  const searchResults = document.getElementById('searchResults');
+
+  function searchEvents(query) {
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) return [];
+    return getCustomEvents().concat(getSeededStateEvents())
+      .filter(ev => (ev.title || '').toLowerCase().includes(q) ||
+                    (ev.loc || '').toLowerCase().includes(q))
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)) ||
+                      String(a.time || '').localeCompare(String(b.time || '')))
+      .slice(0, 50);
+  }
+
+  function renderSearchResults() {
+    const q = searchInput.value.trim();
+    searchResults.innerHTML = '';
+    if (!q) {
+      const hint = document.createElement('div');
+      hint.className = 'search-empty';
+      hint.textContent = '输入标题或地点开始搜索';
+      searchResults.appendChild(hint);
+      return;
+    }
+    const hits = searchEvents(q);
+    if (!hits.length) {
+      const empty = document.createElement('div');
+      empty.className = 'search-empty';
+      empty.textContent = '没有找到匹配的日程';
+      searchResults.appendChild(empty);
+      return;
+    }
+    hits.forEach(ev => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'search-item';
+      const when = document.createElement('div');
+      when.className = 'search-when';
+      const dt = parseDate(ev.date);
+      when.textContent = ev.date + ' ' + WEEKDAYS[dt.getDay()].slice(2) + '\n' + fmtEvTime(ev);
+      item.appendChild(when);
+      const main = document.createElement('div');
+      main.className = 'search-main';
+      const tt = document.createElement('div');
+      tt.className = 'search-title';
+      tt.textContent = ev.title;
+      main.appendChild(tt);
+      if (ev.loc) {
+        const lc = document.createElement('div');
+        lc.className = 'search-loc';
+        lc.textContent = ev.loc;
+        main.appendChild(lc);
+      }
+      item.appendChild(main);
+      item.addEventListener('click', () => {
+        playFeedback('tick');
+        searchBackdrop.classList.remove('open');
+        selectDate(ev.date);
+      });
+      searchResults.appendChild(item);
+    });
+  }
+
+  document.getElementById('btnSearch').addEventListener('click', () => {
+    playFeedback('open');
+    searchInput.value = '';
+    renderSearchResults();
+    searchBackdrop.classList.add('open');
+    setTimeout(() => searchInput.focus(), 180);
+  });
+  searchInput.addEventListener('input', renderSearchResults);
+  document.getElementById('btnSearchClose').addEventListener('click', () => searchBackdrop.classList.remove('open'));
+  searchBackdrop.addEventListener('click', e => { if (e.target === searchBackdrop) searchBackdrop.classList.remove('open'); });
 
   // Settings modal
   const setBackdrop = document.getElementById('setBackdrop');
@@ -2086,21 +2327,34 @@
     const title = icsUnescape(ev.SUMMARY ? ev.SUMMARY.value : '').trim() || '(无标题)';
     const loc = icsUnescape(ev.LOCATION ? ev.LOCATION.value : '').trim();
     const uid = ev.UID ? String(ev.UID.value).trim() : '';
-    let start;
-    if (allDay) {
-      start = new Date(p.y, p.mo - 1, p.d, 0, 0, 0, 0);
-    } else if (p.utc) {
-      start = new Date(Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.s));
-    } else if (startProp.params.TZID) {
-      start = icsZonedWallToDate(p, startProp.params.TZID);
-    } else {
-      start = new Date(p.y, p.mo - 1, p.d, p.h, p.mi, p.s);
-    }
-    if (isNaN(start.getTime())) return [];
+    const propToDate = (prop) => {
+      const pp = icsParseDateValue(prop.value);
+      if (!pp) return null;
+      if (!pp.hasTime) return new Date(pp.y, pp.mo - 1, pp.d, 0, 0, 0, 0);
+      if (pp.utc) return new Date(Date.UTC(pp.y, pp.mo - 1, pp.d, pp.h, pp.mi, pp.s));
+      if (prop.params.TZID) return icsZonedWallToDate(pp, prop.params.TZID);
+      return new Date(pp.y, pp.mo - 1, pp.d, pp.h, pp.mi, pp.s);
+    };
+    const start = propToDate(startProp);
+    if (!start || isNaN(start.getTime())) return [];
 
-    const make = (dt) => allDay
-      ? { date: icsFmtDate(dt), time: '全天', allDay: true, title, loc, uid }
-      : { date: icsFmtDate(dt), time: icsFmtTime(dt), allDay: false, title, loc, uid };
+    // DTEND -> same-day endTime. Cross-day ends are not supported by the
+    // event model, so an end on a later date is dropped (start is kept).
+    let durationMs = 0;
+    if (!allDay && ev.DTEND) {
+      const end = propToDate(ev.DTEND);
+      if (end && !isNaN(end.getTime()) && end >= start) durationMs = end.getTime() - start.getTime();
+    }
+
+    const make = (dt) => {
+      if (allDay) return { date: icsFmtDate(dt), time: '全天', allDay: true, title, loc, uid };
+      const item = { date: icsFmtDate(dt), time: icsFmtTime(dt), allDay: false, title, loc, uid };
+      if (durationMs > 0) {
+        const endDt = new Date(dt.getTime() + durationMs);
+        if (icsFmtDate(endDt) === item.date) item.endTime = icsFmtTime(endDt);
+      }
+      return item;
+    };
 
     if (!ev.RRULE) return [make(start)];
 
@@ -2268,6 +2522,10 @@
         const hh = tm ? icsPad2(Number(tm[1])) : '18';
         const mm = tm ? tm[2] : '00';
         lines.push('DTSTART:' + ymd + 'T' + hh + mm + '00');
+        const em = /^(\d{1,2}):(\d{2})$/.exec(String(ev.endTime || ''));
+        if (em && (icsPad2(Number(em[1])) + ':' + em[2]) >= (hh + ':' + mm)) {
+          lines.push('DTEND:' + ymd + 'T' + icsPad2(Number(em[1])) + em[2] + '00');
+        }
       }
       if (ev.rrule) lines.push('RRULE:' + ev.rrule);
       lines.push('SUMMARY:' + icsEscape(ev.title));
@@ -2346,6 +2604,7 @@
         loc: it.loc || '',
         cat: 'ics',
       };
+      if (it.endTime && isValidClock(it.endTime)) saved.endTime = it.endTime;
       if (uid) saved.uid = uid;
       localStorage.setItem(key, JSON.stringify(saved));
       if (uidKey) uids.add(uidKey);
@@ -2372,6 +2631,7 @@
         cat: 'syscal',
         sysId: raw.id != null ? String(raw.id) : '',
       };
+      if (!allDay && isValidClock(raw.endTime) && raw.endTime >= item.time) item.endTime = raw.endTime;
       const triple = eventDedupKey(item);
       if (triples.has(triple)) { dup++; return; }
       const baseKey = item.sysId
