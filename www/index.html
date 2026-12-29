@@ -13,6 +13,11 @@
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <!-- Dynamic favicon: ceramic tile with today's date (auto-updates at midnight) -->
+  <div class="undo-toast" id="undoToast" role="status" aria-live="polite">
+    <span id="undoToastText">已删除日程</span>
+    <button type="button" id="btnUndoDelete">撤销</button>
+  </div>
+
 <script>
 (() => {
   try {
@@ -1039,6 +1044,22 @@
       animation-duration: 0.01ms !important;
     }
   }
+
+  .undo-toast {
+    position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    transform: translate(-50%, 16px); z-index: 60;
+    display: flex; align-items: center; gap: 14px;
+    padding: 10px 14px 10px 18px; border-radius: 999px;
+    background: var(--ink); color: var(--bg);
+    font-size: 14px; opacity: 0; pointer-events: none;
+    transition: opacity .22s var(--ease-out), transform .22s var(--ease-out);
+    box-shadow: 0 10px 28px rgba(0,0,0,.28);
+  }
+  .undo-toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  .undo-toast button {
+    border: 0; background: transparent; color: var(--accent);
+    font-size: 14px; font-weight: 700; padding: 4px 2px; cursor: pointer;
+  }
 </style>
 </head>
 <body>
@@ -1215,7 +1236,7 @@
 <script>
 (() => {
   const _now = new Date();
-  const TODAY = fmtDate(_now);
+  let TODAY = fmtDate(_now);
   const WEEKDAYS = ['星期日','星期一','星期二','星期三','星期四','星期五','星期六'];
 
   // Events are loaded from localStorage (cal_seed:*, ev:*, cal_routine:*)
@@ -1622,9 +1643,15 @@
         del.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
         del.addEventListener('click', () => {
           playFeedback('delete');
+          const backup = localStorage.getItem(ev.key);
           localStorage.removeItem(ev.key);
           renderGrid();
           renderAgenda();
+          showUndoToast(ev.title, () => {
+            if (backup !== null) localStorage.setItem(ev.key, backup);
+            renderGrid();
+            renderAgenda();
+          });
         });
         row.appendChild(del);
       }
@@ -2242,6 +2269,7 @@
         const mm = tm ? tm[2] : '00';
         lines.push('DTSTART:' + ymd + 'T' + hh + mm + '00');
       }
+      if (ev.rrule) lines.push('RRULE:' + ev.rrule);
       lines.push('SUMMARY:' + icsEscape(ev.title));
       if (ev.loc) lines.push('LOCATION:' + icsEscape(ev.loc));
       lines.push('END:VEVENT');
@@ -2397,9 +2425,41 @@
     });
   }
 
+
+  function collectExportEvents() {
+    const events = getCustomEvents().concat(getSeededStateEvents());
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith('cal_routine:')) continue;
+      try {
+        const rt = JSON.parse(localStorage.getItem(k));
+        if (!rt || !rt.title) continue;
+        const from = rt.from || TODAY;
+        let rrule = 'FREQ=DAILY';
+        if (rt.to) rrule += ';UNTIL=' + String(rt.to).replace(/-/g, '') + 'T235959';
+        events.push({
+          date: from, time: rt.time || '08:00', allDay: false,
+          title: rt.title, loc: rt.loc || '', rrule,
+          uid: 'kairos-routine-' + icsHash(k + '|' + rt.title) + '@kairos.local',
+        });
+      } catch {}
+    }
+    return events;
+  }
+
+  function backupReminderText() {
+    const total = collectExportEvents().length;
+    if (!total) return '';
+    const last = localStorage.getItem('pref:lastExport');
+    if (!last) return '你有 ' + total + ' 条日程只保存在本机，建议导出备份一次。';
+    const days = Math.floor((Date.now() - new Date(last).getTime()) / 86400000);
+    if (days >= 30) return '上次备份是 ' + days + ' 天前，建议重新导出一次。';
+    return '';
+  }
+
   document.getElementById('btnExportIcs').addEventListener('click', () => {
     try {
-      const events = getCustomEvents().sort((a, b) =>
+      const events = collectExportEvents().sort((a, b) =>
         String(a.date || '').localeCompare(String(b.date || '')) ||
         String(a.time || '').localeCompare(String(b.time || '')));
       const content = buildICSFromEvents(events, new Date());
@@ -2413,7 +2473,8 @@
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
       playFeedback('save');
-      setIcsStatus('已导出 ' + events.length + ' 条日程');
+      localStorage.setItem('pref:lastExport', new Date().toISOString());
+      setIcsStatus('已导出 ' + events.length + ' 条日程（含每日重复项）');
     } catch (e) {
       setIcsStatus('导出失败：浏览器不支持文件下载', true);
     }
@@ -2448,11 +2509,62 @@
   if (btnSettingsEl) {
     btnSettingsEl.addEventListener('click', () => {
       refreshSysCalRow();
-      if (icsStatusEl) icsStatusEl.classList.remove('show');
+    const reminder = backupReminderText();
+    if (reminder) setIcsStatus(reminder);
+    else if (icsStatusEl) icsStatusEl.classList.remove('show');
     });
   }
 
   window.addEventListener('resize', () => positionActiveKey());
+
+
+  // --- Undo toast for deletions ---
+  const undoToast = document.getElementById('undoToast');
+  const undoToastText = document.getElementById('undoToastText');
+  let undoAction = null;
+  let undoTimer = 0;
+  function showUndoToast(title, action) {
+    undoAction = action;
+    undoToastText.textContent = '已删除「' + title + '」';
+    undoToast.classList.add('show');
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(hideUndoToast, 5000);
+  }
+  function hideUndoToast() {
+    undoToast.classList.remove('show');
+    undoAction = null;
+  }
+  document.getElementById('btnUndoDelete').addEventListener('click', () => {
+    if (undoAction) undoAction();
+    playFeedback('save');
+    hideUndoToast();
+  });
+
+  // --- Keep "today" correct across midnight / long-lived sessions ---
+  function refreshToday() {
+    const nowIso = fmtDate(new Date());
+    if (nowIso === TODAY) return;
+    const wasOnToday = selectedDate === TODAY;
+    TODAY = nowIso;
+    if (wasOnToday) {
+      const dt = parseDate(TODAY);
+      viewYear = dt.getFullYear();
+      viewMonth = dt.getMonth();
+      selectedDate = TODAY;
+      updateHero(selectedDate);
+      renderAgenda();
+    }
+    renderGrid();
+  }
+  function scheduleMidnightRefresh() {
+    const now = new Date();
+    const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 2);
+    setTimeout(() => { refreshToday(); scheduleMidnightRefresh(); },
+      Math.max(1000, next.getTime() - now.getTime()));
+  }
+  scheduleMidnightRefresh();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshToday(); });
+  window.addEventListener('focus', refreshToday);
 
   // Initial render
   renderGrid();
