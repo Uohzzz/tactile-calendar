@@ -4,14 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>拟态日历</title>
-<meta name="description" content="拟态陶瓷风周/月日历 — 轻量、离线可用，支持 PWA 与 Android App">
+<link rel="manifest" href="./manifest.json">
 <meta name="theme-color" content="#e7ecf2">
-<meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="拟态日历">
-<link rel="manifest" href="./manifest.json">
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
@@ -955,6 +952,20 @@
         </div>
         <div class="toggle" id="togRoutine"></div>
       </div>
+      <div class="setting-row" id="optSound">
+        <div>
+          <span>交互音效</span>
+          <small>关闭静音时自动切换为震动反馈</small>
+        </div>
+        <div class="toggle" id="togSound"></div>
+      </div>
+      <div class="setting-row" id="optHaptic">
+        <div>
+          <span>震动反馈</span>
+          <small>静音模式下点击与切换轻震</small>
+        </div>
+        <div class="toggle" id="togHaptic"></div>
+      </div>
       <div class="setting-row" id="optDark">
         <div>
           <span>深色暗瓷主题</span>
@@ -984,7 +995,79 @@
   let viewMonth = _now.getMonth();
   let mode = 'week'; // 'week' | 'month'
   let showRoutine = localStorage.getItem('pref:showRoutine') === '1';
+  let soundOn = localStorage.getItem('pref:sound') !== '0';
+  let hapticOn = localStorage.getItem('pref:haptic') !== '0';
   let savedTheme = localStorage.getItem('pref:theme');
+
+  // Tactile ceramic sound + haptic feedback engine
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  let audioCtx = null;
+
+  function ensureAudio() {
+    if (!AudioCtx) return null;
+    if (!audioCtx) {
+      try { audioCtx = new AudioCtx(); } catch { return null; }
+    }
+    if (audioCtx.state === 'suspended') {
+      try { audioCtx.resume(); } catch {}
+    }
+    return audioCtx;
+  }
+
+  function playTone(freqStart, freqEnd, dur, gainPeak, type = 'triangle', delay = 0) {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const t0 = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freqStart, t0);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), t0 + dur);
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(gainPeak, t0 + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.01);
+  }
+
+  function playFeedback(kind) {
+    // When muted (soundOn === false), use tactile vibration feedback instead
+    if (!soundOn) {
+      if (hapticOn && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          if (kind === 'tick') navigator.vibrate(10);
+          else if (kind === 'step') navigator.vibrate(12);
+          else if (kind === 'slideUp' || kind === 'slideDown') navigator.vibrate(16);
+          else if (kind === 'open') navigator.vibrate(14);
+          else if (kind === 'save') navigator.vibrate([12, 26, 18]);
+          else if (kind === 'delete') navigator.vibrate(22);
+        } catch {}
+      }
+      return;
+    }
+    // Crisp ceramic tactile sounds
+    if (kind === 'tick') {
+      playTone(1180, 480, 0.028, 0.09, 'triangle');
+      playTone(2200, 900, 0.014, 0.03, 'sine');
+    } else if (kind === 'step') {
+      playTone(900, 420, 0.024, 0.075, 'triangle');
+    } else if (kind === 'slideUp') {
+      playTone(360, 740, 0.055, 0.065, 'sine');
+      playTone(1080, 620, 0.024, 0.04, 'triangle', 0.035);
+    } else if (kind === 'slideDown') {
+      playTone(680, 320, 0.055, 0.065, 'sine');
+      playTone(880, 440, 0.022, 0.04, 'triangle', 0.032);
+    } else if (kind === 'open') {
+      playTone(620, 920, 0.04, 0.06, 'sine');
+    } else if (kind === 'save') {
+      playTone(660, 660, 0.06, 0.065, 'sine', 0);
+      playTone(990, 990, 0.09, 0.07, 'sine', 0.055);
+    } else if (kind === 'delete') {
+      playTone(270, 140, 0.048, 0.08, 'triangle');
+    }
+  }
   if (savedTheme === 'dark' || savedTheme === 'light') {
     document.documentElement.setAttribute('data-theme', savedTheme);
   }
@@ -1190,7 +1273,7 @@
       }
       btn.appendChild(dots);
 
-      btn.addEventListener('click', () => selectDate(c.iso));
+      btn.addEventListener('click', () => { playFeedback('tick'); selectDate(c.iso); });
       gridTrack.appendChild(btn);
     });
 
@@ -1260,6 +1343,7 @@
         del.setAttribute('aria-label', '删除日程');
         del.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
         del.addEventListener('click', () => {
+          playFeedback('delete');
           localStorage.removeItem(ev.key);
           renderGrid();
           renderAgenda();
@@ -1291,6 +1375,7 @@
 
   function setMode(next) {
     if (mode === next) return;
+    playFeedback(next === 'month' ? 'slideUp' : 'slideDown');
     mode = next;
     segWrap.dataset.mode = mode;
     btnWeek.classList.toggle('active', mode === 'week');
@@ -1305,6 +1390,7 @@
   }
 
   function shiftView(dir) {
+    playFeedback('step');
     if (mode === 'week') {
       selectDate(addDays(selectedDate, dir * 7));
     } else {
@@ -1322,6 +1408,7 @@
   }
 
   function goToday() {
+    playFeedback('step');
     const dt = parseDate(TODAY);
     viewYear = dt.getFullYear();
     viewMonth = dt.getMonth();
@@ -1358,6 +1445,7 @@
   const evTimeRow = document.getElementById('evTimeRow');
 
   document.getElementById('btnAdd').addEventListener('click', () => {
+    playFeedback('open');
     document.getElementById('addDateLabel').textContent = selectedDate;
     evTitleInput.value = '';
     evLocInput.value = '';
@@ -1385,6 +1473,7 @@
       loc: evLocInput.value.trim(),
       cat: 'cal',
     }));
+    playFeedback('save');
     addBackdrop.classList.remove('open');
     renderGrid();
     renderAgenda();
@@ -1393,17 +1482,36 @@
   // Settings modal
   const setBackdrop = document.getElementById('setBackdrop');
   const togRoutine = document.getElementById('togRoutine');
+  const togSound = document.getElementById('togSound');
+  const togHaptic = document.getElementById('togHaptic');
   const togDark = document.getElementById('togDark');
 
   function syncSettingUI() {
     togRoutine.classList.toggle('on', showRoutine);
+    togSound.classList.toggle('on', soundOn);
+    togHaptic.classList.toggle('on', hapticOn);
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark' ||
       (!document.documentElement.getAttribute('data-theme') && window.matchMedia('(prefers-color-scheme: dark)').matches);
     togDark.classList.toggle('on', isDark);
   }
   document.getElementById('btnSettings').addEventListener('click', () => {
+    playFeedback('open');
     syncSettingUI();
     setBackdrop.classList.add('open');
+  });
+  document.getElementById('optSound').addEventListener('click', () => {
+    soundOn = !soundOn;
+    localStorage.setItem('pref:sound', soundOn ? '1' : '0');
+    syncSettingUI();
+    playFeedback('tick');
+  });
+  document.getElementById('optHaptic').addEventListener('click', () => {
+    hapticOn = !hapticOn;
+    localStorage.setItem('pref:haptic', hapticOn ? '1' : '0');
+    syncSettingUI();
+    if (hapticOn && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try { navigator.vibrate(14); } catch {}
+    }
   });
   document.getElementById('btnSetClose').addEventListener('click', () => setBackdrop.classList.remove('open'));
   document.getElementById('btnSetToday').addEventListener('click', () => {
@@ -1436,27 +1544,11 @@
 })();
 </script>
 <script>
-  // PWA: register the service worker for offline use (skipped inside the native Android WebView)
-  (function () {
-    if (!window.Capacitor && 'serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
-      window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js').catch(function () {});
-      });
-    }
-    // Keep the browser/PWA status bar colour in sync with the active ceramic theme
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) {
-      var mq = window.matchMedia('(prefers-color-scheme: dark)');
-      var sync = function () {
-        var t = document.documentElement.getAttribute('data-theme');
-        var dark = t === 'dark' || (!t && mq.matches);
-        meta.setAttribute('content', dark ? '#181c22' : '#e7ecf2');
-      };
-      new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-      if (mq.addEventListener) mq.addEventListener('change', sync);
-      sync();
-    }
-  })();
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
 </script>
 </body>
 </html>
