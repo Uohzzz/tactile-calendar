@@ -6,3 +6,6 @@ ios/
 *.log
 __pycache__/
 .venv/
+*.keystore
+*.jks
+keystore.properties
