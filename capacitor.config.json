@@ -1,0 +1,12 @@
+{
+  "appId": "io.github.uohzzz.tactilecalendar",
+  "appName": "拟态日历",
+  "webDir": "www",
+  "backgroundColor": "#e7ecf2",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "tactile-calendar",
+  "version": "1.0.0",
+  "private": true,
+  "description": "拟态陶瓷风周/月日历 — 支持 PWA 在线使用与 Android APK 下载",
+  "license": "MIT",
+  "author": "Uohzzz",
+  "homepage": "https://github.com/Uohzzz/tactile-calendar",
+  "scripts": {
+    "icons": "python3 scripts/make_icons.py",
+    "cap:add": "cap add android",
+    "cap:sync": "cap sync android",
+    "apk:debug": "cd android && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0"
+  }
+}

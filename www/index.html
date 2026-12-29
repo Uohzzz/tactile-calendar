@@ -1,0 +1,1462 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-wide>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>拟态日历</title>
+<meta name="description" content="拟态陶瓷风周/月日历 — 轻量、离线可用，支持 PWA 与 Android App">
+<meta name="theme-color" content="#e7ecf2">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="拟态日历">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" type="image/svg+xml" href="./icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<style>
+  :root {
+    --bg: #e7ecf2;
+    --surface: #edf1f6;
+    --surface-raised: #f3f6fa;
+    --well: #e3e9f0;
+    --ink: #232930;
+    --ink-soft: #5f6b77;
+    --ink-muted: #8f9ba7;
+    --ink-dim: #b4bec9;
+    --accent: #e86b4c;
+    --accent-soft: rgba(232, 107, 76, 0.14);
+    --shadow-light: #ffffff;
+    --shadow-dark: rgba(163, 177, 194, 0.52);
+    --shadow-dark-deep: rgba(150, 165, 184, 0.62);
+    --inset-dark: rgba(166, 179, 196, 0.52);
+    --inset-light: rgba(255, 255, 255, 0.94);
+    --key-bg: #f6f8fb;
+    --backdrop: rgba(35, 41, 48, 0.28);
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #181c22;
+      --surface: #20252d;
+      --surface-raised: #272d37;
+      --well: #1a1f26;
+      --ink: #edf1f6;
+      --ink-soft: #a6b1be;
+      --ink-muted: #768290;
+      --ink-dim: #4c5663;
+      --accent: #ff7f5e;
+      --accent-soft: rgba(255, 127, 94, 0.18);
+      --shadow-light: rgba(255, 255, 255, 0.055);
+      --shadow-dark: rgba(0, 0, 0, 0.52);
+      --shadow-dark-deep: rgba(0, 0, 0, 0.68);
+      --inset-dark: rgba(0, 0, 0, 0.54);
+      --inset-light: rgba(255, 255, 255, 0.06);
+      --key-bg: #2a313c;
+      --backdrop: rgba(0, 0, 0, 0.55);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --bg: #181c22;
+    --surface: #20252d;
+    --surface-raised: #272d37;
+    --well: #1a1f26;
+    --ink: #edf1f6;
+    --ink-soft: #a6b1be;
+    --ink-muted: #768290;
+    --ink-dim: #4c5663;
+    --accent: #ff7f5e;
+    --accent-soft: rgba(255, 127, 94, 0.18);
+    --shadow-light: rgba(255, 255, 255, 0.055);
+    --shadow-dark: rgba(0, 0, 0, 0.52);
+    --shadow-dark-deep: rgba(0, 0, 0, 0.68);
+    --inset-dark: rgba(0, 0, 0, 0.54);
+    --inset-light: rgba(255, 255, 255, 0.06);
+    --key-bg: #2a313c;
+    --backdrop: rgba(0, 0, 0, 0.55);
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    min-height: 100%;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Noto Sans SC", "Pretendard", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    transition: background 0.35s var(--ease-out), color 0.35s var(--ease-out);
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100dvh;
+    padding: max(18px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+  }
+
+  .stage {
+    width: 100%;
+    max-width: 416px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .card {
+    background: var(--surface);
+    border-radius: 36px;
+    padding: 26px 22px 24px;
+    box-shadow:
+      18px 18px 42px var(--shadow-dark),
+      -14px -14px 36px var(--shadow-light),
+      inset 1px 1px 0 rgba(255, 255, 255, 0.32);
+    transition: background 0.35s var(--ease-out), box-shadow 0.35s var(--ease-out);
+  }
+
+  :root[data-theme="dark"] .card {
+    box-shadow:
+      20px 20px 44px var(--shadow-dark-deep),
+      -10px -10px 28px var(--shadow-light),
+      inset 1px 1px 0 rgba(255, 255, 255, 0.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .card {
+      box-shadow:
+        20px 20px 44px var(--shadow-dark-deep),
+        -10px -10px 28px var(--shadow-light),
+        inset 1px 1px 0 rgba(255, 255, 255, 0.05);
+    }
+  }
+
+  /* Top control row */
+  .top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 24px;
+    gap: 12px;
+  }
+
+  .seg-wrap {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 184px;
+    height: 44px;
+    padding: 4px;
+    border-radius: 999px;
+    background: var(--well);
+    box-shadow:
+      inset 3px 3px 7px var(--inset-dark),
+      inset -3px -3px 7px var(--inset-light);
+    user-select: none;
+  }
+
+  .seg-thumb {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    width: calc(50% - 4px);
+    height: 36px;
+    border-radius: 999px;
+    background: var(--key-bg);
+    box-shadow:
+      4px 4px 10px var(--shadow-dark),
+      -3px -3px 8px var(--shadow-light);
+    transition: transform 0.38s var(--ease-out);
+    pointer-events: none;
+  }
+
+  .seg-wrap[data-mode="month"] .seg-thumb {
+    transform: translateX(100%);
+  }
+
+  .seg-btn {
+    position: relative;
+    z-index: 1;
+    border: none;
+    background: transparent;
+    color: var(--ink-muted);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    border-radius: 999px;
+    transition: color 0.28s var(--ease-out);
+    font-family: inherit;
+  }
+
+  .seg-btn.active {
+    color: var(--ink);
+  }
+
+  .icon-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: none;
+    background: var(--surface-raised);
+    color: var(--ink-soft);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    box-shadow:
+      6px 6px 14px var(--shadow-dark),
+      -5px -5px 12px var(--shadow-light);
+    transition: transform 0.18s var(--ease-out), box-shadow 0.18s var(--ease-out), color 0.2s;
+    flex-shrink: 0;
+  }
+
+  .icon-btn:active {
+    transform: scale(0.95);
+    box-shadow:
+      inset 3px 3px 6px var(--inset-dark),
+      inset -3px -3px 6px var(--inset-light);
+  }
+
+  /* Hero date display */
+  .hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 22px;
+    padding: 0 2px;
+    min-height: 76px;
+  }
+
+  .hero-num-wrap {
+    position: relative;
+    height: 76px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hero-num {
+    font-size: 72px;
+    font-weight: 400;
+    line-height: 1;
+    letter-spacing: -0.04em;
+    color: var(--ink);
+    display: inline-flex;
+  }
+
+  .digit-slot {
+    display: inline-block;
+    height: 74px;
+    overflow: hidden;
+    position: relative;
+    width: 0.6em;
+    text-align: center;
+  }
+
+  .digit-rail {
+    display: flex;
+    flex-direction: column;
+    transition: transform 0.42s var(--ease-out);
+  }
+
+  .digit-rail span {
+    height: 74px;
+    line-height: 74px;
+    display: block;
+  }
+
+  .hero-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 5px;
+  }
+
+  .hero-weekday {
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--ink);
+    transition: opacity 0.22s var(--ease-out);
+  }
+
+  .hero-month-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--ink-muted);
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  .nav-arrow {
+    width: 30px;
+    height: 30px;
+    border: none;
+    background: transparent;
+    color: var(--ink-muted);
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: color 0.2s, background 0.2s, transform 0.15s;
+  }
+
+  .nav-arrow:hover {
+    color: var(--ink);
+    background: var(--accent-soft);
+  }
+  .nav-arrow:active {
+    transform: scale(0.9);
+  }
+
+  /* Recessed calendar well */
+  .well {
+    position: relative;
+    background: var(--well);
+    border-radius: 26px;
+    padding: 14px 10px 14px;
+    box-shadow:
+      inset 5px 5px 12px var(--inset-dark),
+      inset -5px -5px 12px var(--inset-light);
+    overflow: hidden;
+    touch-action: pan-y;
+    transition: box-shadow 0.35s var(--ease-out), background 0.35s var(--ease-out);
+  }
+
+  .dow-row {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    margin-bottom: 6px;
+    text-align: center;
+  }
+
+  .dow {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    letter-spacing: 0.04em;
+    padding: 2px 0 4px;
+  }
+
+  .dow.wknd {
+    color: var(--accent);
+    opacity: 0.85;
+  }
+
+  .grid-viewport {
+    position: relative;
+    overflow: hidden;
+    transition: height 0.44s var(--ease-out);
+  }
+
+  .grid-track {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    grid-auto-rows: 48px;
+    row-gap: 4px;
+    transition: transform 0.44s var(--ease-out), opacity 0.3s var(--ease-out);
+  }
+
+  .grid-track.switching {
+    opacity: 0.35;
+  }
+
+  /* Gliding tactile key */
+  .active-key {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 44px;
+    height: 44px;
+    border-radius: 15px;
+    background: var(--key-bg);
+    box-shadow:
+      5px 5px 12px var(--shadow-dark),
+      -4px -4px 10px var(--shadow-light),
+      inset 1px 1px 0 rgba(255, 255, 255, 0.4);
+    transition: transform 0.36s var(--ease-spring), opacity 0.22s var(--ease-out);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .day-cell {
+    position: relative;
+    z-index: 2;
+    height: 48px;
+    border: none;
+    background: transparent;
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    cursor: pointer;
+    border-radius: 14px;
+    transition: color 0.24s var(--ease-out), opacity 0.28s var(--ease-out), transform 0.14s var(--ease-out);
+  }
+
+  .day-cell:active {
+    transform: scale(0.92);
+  }
+
+  .day-cell.other-month {
+    color: var(--ink-dim);
+    font-weight: 500;
+  }
+
+  .day-cell.selected {
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  .day-cell.today:not(.selected) .day-num {
+    text-decoration: underline;
+    text-decoration-color: var(--accent);
+    text-underline-offset: 4px;
+    text-decoration-thickness: 2px;
+  }
+
+  .day-num {
+    line-height: 1;
+  }
+
+  .dots {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    height: 5px;
+  }
+
+  .dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--accent);
+    opacity: 0.9;
+  }
+
+  .day-cell.other-month .dot {
+    opacity: 0.4;
+  }
+
+  /* Bottom agenda row */
+  .bottom-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-top: 20px;
+  }
+
+  .agenda-well {
+    flex: 1;
+    min-width: 0;
+    min-height: 54px;
+    border-radius: 22px;
+    background: var(--well);
+    box-shadow:
+      inset 4px 4px 9px var(--inset-dark),
+      inset -4px -4px 9px var(--inset-light);
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 10px;
+    transition: all 0.3s var(--ease-out);
+  }
+
+  .agenda-empty {
+    font-size: 14px;
+    color: var(--ink-muted);
+    font-weight: 500;
+    padding: 2px 0;
+  }
+
+  .ev-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    animation: fadeSlideIn 0.28s var(--ease-out) both;
+  }
+
+  @keyframes fadeSlideIn {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .ev-bar {
+    width: 3px;
+    height: 22px;
+    border-radius: 99px;
+    background: var(--accent);
+    flex-shrink: 0;
+  }
+
+  .ev-bar.routine {
+    background: var(--ink-muted);
+    opacity: 0.55;
+  }
+
+  .ev-bar.holiday {
+    background: #d99b38;
+  }
+
+  .ev-time {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+    min-width: 38px;
+  }
+
+  .ev-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .ev-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ev-loc {
+    font-size: 11.5px;
+    color: var(--ink-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ev-del {
+    border: none;
+    background: transparent;
+    color: var(--ink-muted);
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: color 0.18s, background 0.18s;
+  }
+
+  .ev-del:hover, .ev-del:active {
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .add-btn {
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    border: none;
+    background: var(--surface-raised);
+    color: var(--accent);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    box-shadow:
+      7px 7px 16px var(--shadow-dark),
+      -6px -6px 14px var(--shadow-light);
+    transition: transform 0.2s var(--ease-spring), box-shadow 0.18s var(--ease-out);
+  }
+
+  .add-btn:active {
+    transform: scale(0.92);
+    box-shadow:
+      inset 4px 4px 8px var(--inset-dark),
+      inset -4px -4px 8px var(--inset-light);
+  }
+
+  /* Subtle footer hint */
+  .footer-note {
+    text-align: center;
+    font-size: 12px;
+    color: var(--ink-muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+  }
+
+  .today-pill {
+    border: none;
+    background: var(--surface);
+    color: var(--ink-soft);
+    font-size: 12px;
+    font-weight: 600;
+    font-family: inherit;
+    padding: 6px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    box-shadow:
+      4px 4px 9px var(--shadow-dark),
+      -3px -3px 8px var(--shadow-light);
+    transition: transform 0.15s, color 0.2s;
+  }
+
+  .today-pill:active {
+    transform: scale(0.95);
+    box-shadow:
+      inset 2px 2px 5px var(--inset-dark),
+      inset -2px -2px 5px var(--inset-light);
+  }
+
+  /* Sheets / modals */
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    background: var(--backdrop);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 16px 16px max(24px, env(safe-area-inset-bottom));
+    z-index: 50;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s var(--ease-out);
+  }
+
+  .backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .sheet {
+    width: 100%;
+    max-width: 400px;
+    background: var(--surface);
+    border-radius: 28px;
+    padding: 22px 20px 20px;
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.24);
+    transform: translateY(24px) scale(0.98);
+    transition: transform 0.32s var(--ease-out);
+  }
+
+  .backdrop.open .sheet {
+    transform: translateY(0) scale(1);
+  }
+
+  .sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+  }
+
+  .sheet-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+
+  .field label {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink-soft);
+  }
+
+  .field input {
+    width: 100%;
+    height: 44px;
+    border-radius: 14px;
+    border: none;
+    outline: none;
+    background: var(--well);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 14px;
+    padding: 0 14px;
+    box-shadow:
+      inset 3px 3px 7px var(--inset-dark),
+      inset -3px -3px 7px var(--inset-light);
+  }
+
+  .field input::placeholder {
+    color: var(--ink-muted);
+  }
+
+  .row-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .sheet-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 16px;
+  }
+
+  .btn {
+    flex: 1;
+    height: 44px;
+    border-radius: 14px;
+    border: none;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.14s, opacity 0.2s;
+  }
+
+  .btn:active {
+    transform: scale(0.96);
+  }
+
+  .btn-ghost {
+    background: var(--well);
+    color: var(--ink-soft);
+    box-shadow:
+      inset 2px 2px 5px var(--inset-dark),
+      inset -2px -2px 5px var(--inset-light);
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #fff;
+    box-shadow: 0 6px 16px rgba(232, 107, 76, 0.34);
+  }
+
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    border-radius: 16px;
+    background: var(--well);
+    box-shadow:
+      inset 3px 3px 7px var(--inset-dark),
+      inset -3px -3px 7px var(--inset-light);
+    margin-bottom: 10px;
+    cursor: pointer;
+  }
+
+  .setting-row span {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .setting-row small {
+    display: block;
+    font-size: 11.5px;
+    font-weight: 400;
+    color: var(--ink-muted);
+    margin-top: 2px;
+  }
+
+  .toggle {
+    width: 44px;
+    height: 26px;
+    border-radius: 999px;
+    background: var(--ink-dim);
+    position: relative;
+    transition: background 0.25s var(--ease-out);
+    flex-shrink: 0;
+  }
+
+  .toggle::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+    transition: transform 0.28s var(--ease-spring);
+  }
+
+  .toggle.on {
+    background: var(--accent);
+  }
+
+  .toggle.on::after {
+    transform: translateX(18px);
+  }
+
+  .all-day-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--ink-soft);
+    margin-bottom: 8px;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .all-day-row input {
+    accent-color: var(--accent);
+    width: 16px;
+    height: 16px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+  <div class="stage">
+    <div class="card">
+      <div class="top-row">
+        <div class="seg-wrap" id="segWrap" data-mode="week" role="tablist" aria-label="视图切换">
+          <div class="seg-thumb"></div>
+          <button class="seg-btn active" id="btnWeek" role="tab" aria-selected="true">周</button>
+          <button class="seg-btn" id="btnMonth" role="tab" aria-selected="false">月</button>
+        </div>
+        <button class="icon-btn" id="btnSettings" aria-label="显示设置">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="4" y1="7" x2="20" y2="7"/>
+            <circle cx="9" cy="7" r="2" fill="var(--surface-raised)"/>
+            <line x1="4" y1="12" x2="20" y2="12"/>
+            <circle cx="15" cy="12" r="2" fill="var(--surface-raised)"/>
+            <line x1="4" y1="17" x2="20" y2="17"/>
+            <circle cx="10" cy="17" r="2" fill="var(--surface-raised)"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="hero">
+        <div class="hero-num-wrap" aria-live="polite">
+          <div class="hero-num" id="heroNum"></div>
+        </div>
+        <div class="hero-meta">
+          <div class="hero-weekday" id="heroWeekday">星期二</div>
+          <div class="hero-month-row">
+            <button class="nav-arrow" id="btnPrev" aria-label="上一周或上一月">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <span id="heroMonth">2026年12月</span>
+            <button class="nav-arrow" id="btnNext" aria-label="下一周或下一月">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="well" id="calWell">
+        <div class="dow-row">
+          <div class="dow">一</div>
+          <div class="dow">二</div>
+          <div class="dow">三</div>
+          <div class="dow">四</div>
+          <div class="dow">五</div>
+          <div class="dow wknd">六</div>
+          <div class="dow wknd">日</div>
+        </div>
+        <div class="grid-viewport" id="gridViewport">
+          <div class="grid-track" id="gridTrack">
+            <div class="active-key" id="activeKey"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bottom-row">
+        <div class="agenda-well" id="agendaWell"></div>
+        <button class="add-btn" id="btnAdd" aria-label="新建日程">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="12" y1="5" x2="12" y2="19"/>
+            <line x1="5" y1="12" x2="19" y2="12"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="footer-note">
+      <span id="syncNote">点击日期查看或 + 新建日程</span>
+      <button class="today-pill" id="btnTodayQuick">回到今天</button>
+    </div>
+  </div>
+
+  <!-- Add Event Sheet -->
+  <div class="backdrop" id="addBackdrop" role="dialog" aria-modal="true" aria-labelledby="addTitle">
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="sheet-title" id="addTitle">新建日程</div>
+        <span id="addDateLabel" style="font-size:12.5px;color:var(--ink-muted);font-weight:600;"></span>
+      </div>
+      <div class="field">
+        <label for="evTitleInput">标题</label>
+        <input id="evTitleInput" type="text" placeholder="比如：和朋友晚饭" maxlength="60">
+      </div>
+      <label class="all-day-row">
+        <input id="evAllDay" type="checkbox">
+        <span>全天日程</span>
+      </label>
+      <div class="row-2" id="evTimeRow">
+        <div class="field">
+          <label for="evTimeInput">开始时间</label>
+          <input id="evTimeInput" type="time" value="18:00">
+        </div>
+        <div class="field">
+          <label for="evLocInput">地点（选填）</label>
+          <input id="evLocInput" type="text" placeholder="家里 / 朝阳区" maxlength="40">
+        </div>
+      </div>
+      <div class="sheet-actions">
+        <button class="btn btn-ghost" id="btnAddCancel">取消</button>
+        <button class="btn btn-primary" id="btnAddSave">添加</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Sheet -->
+  <div class="backdrop" id="setBackdrop" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+    <div class="sheet">
+      <div class="sheet-head">
+        <div class="sheet-title" id="setTitle">显示设置</div>
+      </div>
+      <div class="setting-row" id="optRoutine">
+        <div>
+          <span>显示每日重复</span>
+          <small>按需显示或隐藏日常重复项</small>
+        </div>
+        <div class="toggle" id="togRoutine"></div>
+      </div>
+      <div class="setting-row" id="optDark">
+        <div>
+          <span>深色暗瓷主题</span>
+          <small>切换浅色陶瓷 / 深色暗瓷外观</small>
+        </div>
+        <div class="toggle" id="togDark"></div>
+      </div>
+      <div class="sheet-actions">
+        <button class="btn btn-ghost" id="btnSetToday">回到今天</button>
+        <button class="btn btn-primary" id="btnSetClose">完成</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const _now = new Date();
+  const TODAY = fmtDate(_now);
+  const WEEKDAYS = ['星期日','星期一','星期二','星期三','星期四','星期五','星期六'];
+
+  // Events are loaded from localStorage (cal_seed:*, ev:*, cal_routine:*)
+  const SEED_EVENTS = [];
+
+  // State
+  let selectedDate = TODAY;
+  let viewYear = _now.getFullYear();
+  let viewMonth = _now.getMonth();
+  let mode = 'week'; // 'week' | 'month'
+  let showRoutine = localStorage.getItem('pref:showRoutine') === '1';
+  let savedTheme = localStorage.getItem('pref:theme');
+  if (savedTheme === 'dark' || savedTheme === 'light') {
+    document.documentElement.setAttribute('data-theme', savedTheme);
+  }
+
+  function parseDate(iso) {
+    const [y, m, d] = iso.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+  function fmtDate(dt) {
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  function addDays(iso, n) {
+    const dt = parseDate(iso);
+    dt.setDate(dt.getDate() + n);
+    return fmtDate(dt);
+  }
+  function mondayOf(iso) {
+    const dt = parseDate(iso);
+    const dow = (dt.getDay() + 6) % 7; // Mon=0..Sun=6
+    dt.setDate(dt.getDate() - dow);
+    return dt;
+  }
+
+  function getSeededStateEvents() {
+    const list = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('cal_seed:')) {
+        try {
+          const arr = JSON.parse(localStorage.getItem(k));
+          if (Array.isArray(arr)) {
+            arr.forEach(obj => { if (obj && obj.date && obj.title) list.push(obj); });
+          }
+        } catch {}
+      }
+    }
+    return list;
+  }
+
+  function getCustomEvents() {
+    const list = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('ev:')) {
+        try {
+          const obj = JSON.parse(localStorage.getItem(k));
+          if (obj && obj.date && obj.title) list.push({ ...obj, key: k, custom: true });
+        } catch {}
+      }
+    }
+    return list;
+  }
+
+  function getRoutineEventsForDate(iso) {
+    if (!showRoutine) return [];
+    const out = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('cal_routine:')) {
+        try {
+          const rt = JSON.parse(localStorage.getItem(k));
+          if (rt && rt.title && (!rt.from || iso >= rt.from) && (!rt.to || iso <= rt.to)) {
+            out.push({
+              id: k + '-' + iso,
+              date: iso,
+              time: rt.time || '08:00',
+              title: rt.title,
+              loc: rt.loc || '日常重复',
+              cat: 'routine',
+              routine: true,
+            });
+          }
+        } catch {}
+      }
+    }
+    return out;
+  }
+
+  function getEventsForDate(iso) {
+    const list = SEED_EVENTS.filter(e => e.date === iso)
+      .concat(getSeededStateEvents().filter(e => e.date === iso))
+      .concat(getCustomEvents().filter(e => e.date === iso));
+    const routines = getRoutineEventsForDate(iso);
+    if (routines.length) list.unshift(...routines);
+    list.sort((a, b) => {
+      const ad = a.allDay ? 0 : 1, bd = b.allDay ? 0 : 1;
+      if (ad !== bd) return ad - bd;
+      return (a.time || '').localeCompare(b.time || '');
+    });
+    return list;
+  }
+
+  // Rolling digit hero number (NumberFlow-inspired)
+  const heroNumEl = document.getElementById('heroNum');
+  let currentDigits = [];
+  function buildHeroSlots(count) {
+    heroNumEl.innerHTML = '';
+    for (let i = 0; i < count; i++) {
+      const slot = document.createElement('span');
+      slot.className = 'digit-slot';
+      const rail = document.createElement('span');
+      rail.className = 'digit-rail';
+      for (let d = 0; d <= 9; d++) {
+        const sp = document.createElement('span');
+        sp.textContent = d;
+        rail.appendChild(sp);
+      }
+      slot.appendChild(rail);
+      heroNumEl.appendChild(slot);
+    }
+  }
+  function updateHero(iso) {
+    const dt = parseDate(iso);
+    const dayStr = String(dt.getDate());
+    if (heroNumEl.children.length !== dayStr.length) {
+      buildHeroSlots(dayStr.length);
+      currentDigits = new Array(dayStr.length).fill(-1);
+    }
+    [...dayStr].forEach((ch, i) => {
+      const d = Number(ch);
+      const rail = heroNumEl.children[i].querySelector('.digit-rail');
+      rail.style.transform = `translateY(${-d * 74}px)`;
+      currentDigits[i] = d;
+    });
+    document.getElementById('heroWeekday').textContent = WEEKDAYS[dt.getDay()];
+    document.getElementById('heroMonth').textContent = `${viewYear}年${viewMonth + 1}月`;
+  }
+
+  // Calendar grid rendering
+  const segWrap = document.getElementById('segWrap');
+  const btnWeek = document.getElementById('btnWeek');
+  const btnMonth = document.getElementById('btnMonth');
+  const gridViewport = document.getElementById('gridViewport');
+  const gridTrack = document.getElementById('gridTrack');
+  const activeKey = document.getElementById('activeKey');
+
+  let renderedDates = [];
+  function getMonthGridDates(y, m) {
+    const first = new Date(y, m, 1);
+    const startDow = (first.getDay() + 6) % 7;
+    const start = new Date(y, m, 1 - startDow);
+    const last = new Date(y, m + 1, 0);
+    const totalNeeded = startDow + last.getDate();
+    const rows = Math.ceil(totalNeeded / 7);
+    const cells = [];
+    for (let i = 0; i < rows * 7; i++) {
+      const dt = new Date(start);
+      dt.setDate(start.getDate() + i);
+      cells.push({ iso: fmtDate(dt), day: dt.getDate(), inMonth: dt.getMonth() === m });
+    }
+    return { cells, rows };
+  }
+
+  function renderGrid() {
+    // Keep activeKey element inside gridTrack
+    const oldButtons = gridTrack.querySelectorAll('.day-cell');
+    oldButtons.forEach(b => b.remove());
+
+    let cells = [];
+    let rows = 1;
+
+    if (mode === 'month') {
+      const g = getMonthGridDates(viewYear, viewMonth);
+      cells = g.cells;
+      rows = g.rows;
+    } else {
+      const mon = mondayOf(selectedDate);
+      for (let i = 0; i < 7; i++) {
+        const dt = new Date(mon);
+        dt.setDate(mon.getDate() + i);
+        cells.push({ iso: fmtDate(dt), day: dt.getDate(), inMonth: dt.getMonth() === viewMonth });
+      }
+      rows = 1;
+    }
+
+    renderedDates = cells.map(c => c.iso);
+
+    cells.forEach(c => {
+      const btn = document.createElement('button');
+      btn.className = 'day-cell';
+      btn.type = 'button';
+      btn.dataset.iso = c.iso;
+      if (!c.inMonth && mode === 'month') btn.classList.add('other-month');
+      if (c.iso === TODAY) btn.classList.add('today');
+      if (c.iso === selectedDate) btn.classList.add('selected');
+
+      const num = document.createElement('span');
+      num.className = 'day-num';
+      num.textContent = c.day;
+      btn.appendChild(num);
+
+      const evs = getEventsForDate(c.iso);
+      const dots = document.createElement('span');
+      dots.className = 'dots';
+      const dotCount = Math.min(evs.length, 3);
+      for (let i = 0; i < dotCount; i++) {
+        const d = document.createElement('span');
+        d.className = 'dot';
+        dots.appendChild(d);
+      }
+      btn.appendChild(dots);
+
+      btn.addEventListener('click', () => selectDate(c.iso));
+      gridTrack.appendChild(btn);
+    });
+
+    // Smooth well height
+    const cellH = 48;
+    const rowGap = 4;
+    const targetH = rows * cellH + (rows - 1) * rowGap;
+    gridViewport.style.height = targetH + 'px';
+
+    requestAnimationFrame(() => positionActiveKey());
+  }
+
+  function positionActiveKey() {
+    const targetBtn = gridTrack.querySelector(`.day-cell[data-iso="${selectedDate}"]`);
+    if (!targetBtn) {
+      activeKey.style.opacity = '0';
+      return;
+    }
+    const left = targetBtn.offsetLeft + (targetBtn.offsetWidth - 44) / 2;
+    const top = targetBtn.offsetTop + (targetBtn.offsetHeight - 44) / 2;
+    activeKey.style.opacity = '1';
+    activeKey.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+  }
+
+  function renderAgenda() {
+    const well = document.getElementById('agendaWell');
+    well.innerHTML = '';
+    const evs = getEventsForDate(selectedDate);
+    if (evs.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'agenda-empty';
+      empty.textContent = '今天没有安排';
+      well.appendChild(empty);
+      return;
+    }
+    evs.forEach((ev, idx) => {
+      const row = document.createElement('div');
+      row.className = 'ev-item';
+      row.style.animationDelay = `${idx * 35}ms`;
+
+      const bar = document.createElement('div');
+      bar.className = 'ev-bar' + (ev.routine ? ' routine' : ev.cat === 'holiday' ? ' holiday' : '');
+      row.appendChild(bar);
+
+      const tm = document.createElement('div');
+      tm.className = 'ev-time';
+      tm.textContent = ev.time || '全天';
+      row.appendChild(tm);
+
+      const main = document.createElement('div');
+      main.className = 'ev-main';
+      const tt = document.createElement('div');
+      tt.className = 'ev-title';
+      tt.textContent = ev.title;
+      main.appendChild(tt);
+      if (ev.loc) {
+        const lc = document.createElement('div');
+        lc.className = 'ev-loc';
+        lc.textContent = ev.loc;
+        main.appendChild(lc);
+      }
+      row.appendChild(main);
+
+      if (ev.custom && ev.key) {
+        const del = document.createElement('button');
+        del.className = 'ev-del';
+        del.setAttribute('aria-label', '删除日程');
+        del.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+        del.addEventListener('click', () => {
+          localStorage.removeItem(ev.key);
+          renderGrid();
+          renderAgenda();
+        });
+        row.appendChild(del);
+      }
+
+      well.appendChild(row);
+    });
+  }
+
+  function selectDate(iso) {
+    const dt = parseDate(iso);
+    const monthChanged = dt.getFullYear() !== viewYear || dt.getMonth() !== viewMonth;
+    selectedDate = iso;
+    if (monthChanged) {
+      viewYear = dt.getFullYear();
+      viewMonth = dt.getMonth();
+      renderGrid();
+    } else {
+      gridTrack.querySelectorAll('.day-cell').forEach(b => {
+        b.classList.toggle('selected', b.dataset.iso === selectedDate);
+      });
+      positionActiveKey();
+    }
+    updateHero(selectedDate);
+    renderAgenda();
+  }
+
+  function setMode(next) {
+    if (mode === next) return;
+    mode = next;
+    segWrap.dataset.mode = mode;
+    btnWeek.classList.toggle('active', mode === 'week');
+    btnMonth.classList.toggle('active', mode === 'month');
+    btnWeek.setAttribute('aria-selected', String(mode === 'week'));
+    btnMonth.setAttribute('aria-selected', String(mode === 'month'));
+    const dt = parseDate(selectedDate);
+    viewYear = dt.getFullYear();
+    viewMonth = dt.getMonth();
+    renderGrid();
+    updateHero(selectedDate);
+  }
+
+  function shiftView(dir) {
+    if (mode === 'week') {
+      selectDate(addDays(selectedDate, dir * 7));
+    } else {
+      const target = new Date(viewYear, viewMonth + dir, 1);
+      viewYear = target.getFullYear();
+      viewMonth = target.getMonth();
+      const selDt = parseDate(selectedDate);
+      const maxD = new Date(viewYear, viewMonth + 1, 0).getDate();
+      const d = Math.min(selDt.getDate(), maxD);
+      selectedDate = fmtDate(new Date(viewYear, viewMonth, d));
+      renderGrid();
+      updateHero(selectedDate);
+      renderAgenda();
+    }
+  }
+
+  function goToday() {
+    const dt = parseDate(TODAY);
+    viewYear = dt.getFullYear();
+    viewMonth = dt.getMonth();
+    selectedDate = TODAY;
+    renderGrid();
+    updateHero(selectedDate);
+    renderAgenda();
+  }
+
+  // Event listeners
+  btnWeek.addEventListener('click', () => setMode('week'));
+  btnMonth.addEventListener('click', () => setMode('month'));
+  document.getElementById('btnPrev').addEventListener('click', () => shiftView(-1));
+  document.getElementById('btnNext').addEventListener('click', () => shiftView(1));
+  document.getElementById('btnTodayQuick').addEventListener('click', goToday);
+
+  // Touch swipe on calendar well
+  const well = document.getElementById('calWell');
+  let touchX = null;
+  well.addEventListener('touchstart', e => { touchX = e.changedTouches[0].clientX; }, { passive: true });
+  well.addEventListener('touchend', e => {
+    if (touchX === null) return;
+    const dx = e.changedTouches[0].clientX - touchX;
+    touchX = null;
+    if (Math.abs(dx) > 48) shiftView(dx < 0 ? 1 : -1);
+  }, { passive: true });
+
+  // Add event modal
+  const addBackdrop = document.getElementById('addBackdrop');
+  const evTitleInput = document.getElementById('evTitleInput');
+  const evAllDay = document.getElementById('evAllDay');
+  const evTimeInput = document.getElementById('evTimeInput');
+  const evLocInput = document.getElementById('evLocInput');
+  const evTimeRow = document.getElementById('evTimeRow');
+
+  document.getElementById('btnAdd').addEventListener('click', () => {
+    document.getElementById('addDateLabel').textContent = selectedDate;
+    evTitleInput.value = '';
+    evLocInput.value = '';
+    evAllDay.checked = false;
+    evTimeInput.disabled = false;
+    addBackdrop.classList.add('open');
+    setTimeout(() => evTitleInput.focus(), 180);
+  });
+  evAllDay.addEventListener('change', () => {
+    evTimeInput.disabled = evAllDay.checked;
+    evTimeInput.style.opacity = evAllDay.checked ? '0.45' : '1';
+  });
+  document.getElementById('btnAddCancel').addEventListener('click', () => addBackdrop.classList.remove('open'));
+  addBackdrop.addEventListener('click', e => { if (e.target === addBackdrop) addBackdrop.classList.remove('open'); });
+  document.getElementById('btnAddSave').addEventListener('click', () => {
+    const title = evTitleInput.value.trim();
+    if (!title) { evTitleInput.focus(); return; }
+    const allDay = evAllDay.checked;
+    const id = 'ev:' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+    localStorage.setItem(id, JSON.stringify({
+      date: selectedDate,
+      time: allDay ? '全天' : (evTimeInput.value || '18:00'),
+      allDay,
+      title,
+      loc: evLocInput.value.trim(),
+      cat: 'cal',
+    }));
+    addBackdrop.classList.remove('open');
+    renderGrid();
+    renderAgenda();
+  });
+
+  // Settings modal
+  const setBackdrop = document.getElementById('setBackdrop');
+  const togRoutine = document.getElementById('togRoutine');
+  const togDark = document.getElementById('togDark');
+
+  function syncSettingUI() {
+    togRoutine.classList.toggle('on', showRoutine);
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark' ||
+      (!document.documentElement.getAttribute('data-theme') && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    togDark.classList.toggle('on', isDark);
+  }
+  document.getElementById('btnSettings').addEventListener('click', () => {
+    syncSettingUI();
+    setBackdrop.classList.add('open');
+  });
+  document.getElementById('btnSetClose').addEventListener('click', () => setBackdrop.classList.remove('open'));
+  document.getElementById('btnSetToday').addEventListener('click', () => {
+    goToday();
+    setBackdrop.classList.remove('open');
+  });
+  setBackdrop.addEventListener('click', e => { if (e.target === setBackdrop) setBackdrop.classList.remove('open'); });
+  document.getElementById('optRoutine').addEventListener('click', () => {
+    showRoutine = !showRoutine;
+    localStorage.setItem('pref:showRoutine', showRoutine ? '1' : '0');
+    syncSettingUI();
+    renderGrid();
+    renderAgenda();
+  });
+  document.getElementById('optDark').addEventListener('click', () => {
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark' ||
+      (!document.documentElement.getAttribute('data-theme') && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    const next = isDark ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('pref:theme', next);
+    syncSettingUI();
+  });
+
+  window.addEventListener('resize', () => positionActiveKey());
+
+  // Initial render
+  renderGrid();
+  updateHero(selectedDate);
+  renderAgenda();
+})();
+</script>
+<script>
+  // PWA: register the service worker for offline use (skipped inside the native Android WebView)
+  (function () {
+    if (!window.Capacitor && 'serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('./sw.js').catch(function () {});
+      });
+    }
+    // Keep the browser/PWA status bar colour in sync with the active ceramic theme
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      var mq = window.matchMedia('(prefers-color-scheme: dark)');
+      var sync = function () {
+        var t = document.documentElement.getAttribute('data-theme');
+        var dark = t === 'dark' || (!t && mq.matches);
+        meta.setAttribute('content', dark ? '#181c22' : '#e7ecf2');
+      };
+      new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+      if (mq.addEventListener) mq.addEventListener('change', sync);
+      sync();
+    }
+  })();
+</script>
+</body>
+</html>
