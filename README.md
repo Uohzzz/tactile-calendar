@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="www/icon-192.png" width="120" alt="拟态日历图标">
+  <img src="www/icon-192.png" width="120" alt="Kairos 图标">
 </p>
 
-<h1 align="center">拟态日历 · Tactile Calendar</h1>
+<h1 align="center">Kairos</h1>
 
 <p align="center">拟态陶瓷风周 / 月日历 — 轻量、离线可用，支持 PWA 在线使用与 Android APK 下载。</p>
 
@@ -34,6 +34,8 @@
 - **每日重复项**：可在设置中按需显示或隐藏日常重复安排。
 - **数据本地保存**：所有日程保存在浏览器 / App 的 `localStorage` 中，不联网、不上传，打开即用。
 - **离线可用**：PWA 版通过 Service Worker 缓存应用外壳，断网也能打开。
+- **动态日期图标**：浏览器标签页图标（favicon）会自动显示今天的日期（跨午夜自动更新）；Android APK 的桌面图标使用 31 个陶瓷日历日期图标，随当天日期自动切换并只显示一个图标。
+- **触感与音效**：拟态陶瓷交互音效，以及可单独开关的震动反馈（Android APK 已声明 `VIBRATE` 权限）。
 
 ## 安装为手机应用
 
@@ -53,7 +55,8 @@
 
 1. 在手机上下载 [`tactile-calendar.apk`](https://github.com/Uohzzz/tactile-calendar/releases/latest)。
 2. 点击安装，按提示允许「安装未知应用」。
-3. 安装完成后从桌面打开「拟态日历」。
+3. 安装完成后从桌面打开「Kairos」。
+4. 桌面图标上的日期数字会在当天首次打开并退出 App 后、系统日期/时区变化或重启手机时自动对应当天（首次安装当天默认显示构建当天的日期）。部分 Android 桌面在切换图标时可能短暂刷新桌面图标，这属于正常现象。
 
 ## 本地开发与构建
 
@@ -85,7 +88,7 @@ cd android && ./gradlew assembleDebug
 ├── assets/                    # 1024px 图标、自适应前景、启动图
 ├── scripts/
 │   ├── make_icons.py          # 生成陶瓷风图标（Pillow）
-│   └── apply_android_icons.py # 写入 Android 启动图标与启动图
+│   └── apply_android_icons.py # 写入 Android 图标、31 天动态图标、启动图、清单权限/别名与 Java 辅助类
 ├── capacitor.config.json      # Capacitor 配置（appId: io.github.uohzzz.tactilecalendar）
 ├── package.json
 └── .github/workflows/
@@ -95,7 +98,7 @@ cd android && ./gradlew assembleDebug
 
 ## 隐私
 
-本项目不包含任何个人数据，也没有后端服务：日历内容仅保存在使用者本机的浏览器 / 应用内，不会上传到任何服务器。
+本项目不包含任何个人数据，也没有后端服务：日历内容与偏好设置仅保存在使用者本机的浏览器 / 应用内，不会上传到任何服务器。
 
 ## License
 

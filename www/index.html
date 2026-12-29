@@ -3,15 +3,75 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>拟态日历</title>
+<title>Kairos</title>
 <link rel="manifest" href="./manifest.json">
 <meta name="theme-color" content="#e7ecf2">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="拟态日历">
-<link rel="icon" type="image/svg+xml" href="./icon.svg">
+<meta name="apple-mobile-web-app-title" content="Kairos">
+<link id="faviconSvg" rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<!-- Dynamic favicon: ceramic tile with today's date (auto-updates at midnight) -->
+<script>
+(() => {
+  try {
+    const faviconSvg = (day) => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +
+      '<defs>' +
+        '<linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6f8fb"/><stop offset="1" stop-color="#e2e8ef"/></linearGradient>' +
+        '<linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ef7b5c"/><stop offset="1" stop-color="#e16445"/></linearGradient>' +
+        '<clipPath id="k"><rect width="64" height="64" rx="14"/></clipPath>' +
+      '</defs>' +
+      '<g clip-path="url(#k)">' +
+        '<rect width="64" height="64" fill="url(#p)"/>' +
+        '<rect width="64" height="18" fill="url(#c)"/>' +
+        '<rect y="17" width="64" height="1.4" fill="#b94a30" opacity=".35"/>' +
+        '<circle cx="21" cy="9" r="2.2" fill="#fff" opacity=".5"/>' +
+        '<circle cx="43" cy="9" r="2.2" fill="#fff" opacity=".5"/>' +
+      '</g>' +
+      '<rect x=".9" y=".9" width="62.2" height="62.2" rx="13.2" fill="none" stroke="#c9d4df" stroke-width="1.6"/>' +
+      '<text x="32" y="51.5" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="32" font-weight="700" fill="#232930">' + day + '</text>' +
+    '</svg>';
+
+    let lastFaviconDay = -1;
+    const paintFavicon = () => {
+      const day = new Date().getDate();
+      if (day === lastFaviconDay) return;
+      lastFaviconDay = day;
+      const href = 'data:image/svg+xml,' + encodeURIComponent(faviconSvg(day));
+      const staticSvg = document.getElementById('faviconSvg');
+      if (staticSvg) staticSvg.href = href;
+      let link = document.getElementById('faviconDynamic');
+      if (!link) {
+        link = document.createElement('link');
+        link.id = 'faviconDynamic';
+        link.rel = 'icon';
+        link.type = 'image/svg+xml';
+        link.setAttribute('sizes', 'any');
+        document.head.appendChild(link);
+      }
+      link.href = href;
+    };
+
+    let faviconMidnightTimer = 0;
+    const scheduleFaviconMidnight = () => {
+      clearTimeout(faviconMidnightTimer);
+      const now = new Date();
+      const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
+      faviconMidnightTimer = setTimeout(() => {
+        paintFavicon();
+        scheduleFaviconMidnight();
+      }, Math.max(1000, next.getTime() - now.getTime()));
+    };
+
+    paintFavicon();
+    scheduleFaviconMidnight();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) paintFavicon(); });
+    window.addEventListener('focus', paintFavicon);
+    window.addEventListener('pageshow', paintFavicon);
+  } catch (e) {}
+})();
+</script>
 <style>
   :root {
     --bg: #e7ecf2;

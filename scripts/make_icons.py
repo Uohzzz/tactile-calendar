@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the app icons (light ceramic + coral accent) for 拟态日历.
+"""Generate the app icons (light ceramic + coral accent) for Kairos.
 
 Requires only Pillow. Outputs:
   www/icon-192.png, www/icon-512.png, www/apple-touch-icon.png

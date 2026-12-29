@@ -1,5 +1,5 @@
-/* 拟态日历 — service worker (offline cache, network-first for the app shell) */
-const CACHE_NAME = 'tactile-calendar-v1.0.0';
+/* Kairos — service worker (offline cache, network-first for the app shell) */
+const CACHE_NAME = 'kairos-v1.0.0';
 const PRECACHE = [
   './',
   './index.html',
